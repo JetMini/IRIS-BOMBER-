@@ -42,7 +42,7 @@ class LocalStorageAvatarAdapter implements IAvatarStorageAdapter {
           playerId: cleanId,
           avatarId: base.avatarId,
           gender: base.gender,
-          demoCoins: typeof parsed.demoCoins === 'number' ? parsed.demoCoins : 3500,
+          demoCoins: typeof parsed.demoCoins === 'number' ? parsed.demoCoins : 1000,
           ownedItems: mergedOwned,
           equippedItems: sanitizeOwnedEquipment(
             parsed.equippedItems ?? base.defaultEquipped,

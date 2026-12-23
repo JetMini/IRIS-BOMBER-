@@ -175,7 +175,7 @@ export class SQLiteDatabase implements IDatabase {
         user_id TEXT PRIMARY KEY,
         avatar_id TEXT NOT NULL,
         gender TEXT NOT NULL,
-        demo_coins INTEGER NOT NULL DEFAULT 3500,
+        demo_coins INTEGER NOT NULL DEFAULT 1000,
         owned_items_json TEXT NOT NULL,
         equipped_items_json TEXT NOT NULL,
         saved_outfits_json TEXT NOT NULL,
@@ -254,7 +254,7 @@ export class SQLiteDatabase implements IDatabase {
     this.db.prepare('UPDATE users SET claimed_events_json = ? WHERE id = ?').run(JSON.stringify(claimed), userId);
 
     const studio = this.getAvatarStudioProfile(userId);
-    const currentCoins = studio?.demoCoins ?? 3500;
+    const currentCoins = studio?.demoCoins ?? 1000;
     const nextCoins = currentCoins + rewardCoins;
     this.upsertAvatarStudioProfile({
       userId,
@@ -411,7 +411,7 @@ export class SQLiteDatabase implements IDatabase {
       userId: String(row.user_id),
       avatarId: String(row.avatar_id),
       gender: row.gender === 'female' ? 'female' : 'male',
-      demoCoins: Number(row.demo_coins ?? 3500),
+      demoCoins: Number(row.demo_coins ?? 1000),
       ownedItems: JSON.parse(String(row.owned_items_json || '[]')),
       equippedItems: JSON.parse(String(row.equipped_items_json || '{}')),
       savedOutfits: JSON.parse(String(row.saved_outfits_json || '[]')),
@@ -454,7 +454,7 @@ export class SQLiteDatabase implements IDatabase {
     return rows.map((row) => {
       const user = this.mapRow(row);
       const studio = this.getAvatarStudioProfile(user.id);
-      return { ...user, goldCoins: studio?.demoCoins ?? 3500 };
+      return { ...user, goldCoins: studio?.demoCoins ?? 1000 };
     });
   }
 
