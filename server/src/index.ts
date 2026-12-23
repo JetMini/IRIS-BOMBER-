@@ -670,7 +670,7 @@ function getOrCreateServerAvatarStudio(userId: string) {
     userId,
     avatarId: 'iris_chibi_male_v1',
     gender: 'male',
-    demoCoins: 3500,
+    demoCoins: 200,
     ownedItems: [...SERVER_STARTER_OWNED],
     equippedItems: {
       hair: 'hair_spiky_azure',
