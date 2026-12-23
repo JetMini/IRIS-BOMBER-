@@ -150,6 +150,11 @@ export class SQLiteDatabase implements IDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.exec("ALTER TABLE users ADD COLUMN claimed_events_json TEXT NOT NULL DEFAULT '[]'");
+    } catch {
+      // Column already exists
+    }
 
     // Reward / Gift Keys created by Admins
     this.db.exec(`
@@ -226,6 +231,43 @@ export class SQLiteDatabase implements IDatabase {
   public updateUserEmail(userId: string, email: string): StoredUserRecord | null {
     this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email.trim().toLowerCase(), userId);
     return this.findUserById(userId);
+  }
+
+  public getClaimedEvents(userId: string): string[] {
+    const row = this.db.prepare('SELECT claimed_events_json FROM users WHERE id = ?').get(userId) as
+      | { claimed_events_json?: string }
+      | undefined;
+    if (!row?.claimed_events_json) return [];
+    try {
+      return JSON.parse(row.claimed_events_json) as string[];
+    } catch {
+      return [];
+    }
+  }
+
+  public claimEventReward(userId: string, eventId: string, rewardCoins: number): { ok: boolean; error?: string; goldCoins?: number; claimedEvents: string[] } {
+    const claimed = this.getClaimedEvents(userId);
+    if (claimed.includes(eventId)) {
+      return { ok: false, error: 'คุณได้รับรางวัลกิจกรรมนี้ไปแล้ว', claimedEvents: claimed };
+    }
+    claimed.push(eventId);
+    this.db.prepare('UPDATE users SET claimed_events_json = ? WHERE id = ?').run(JSON.stringify(claimed), userId);
+
+    const studio = this.getAvatarStudioProfile(userId);
+    const currentCoins = studio?.demoCoins ?? 3500;
+    const nextCoins = currentCoins + rewardCoins;
+    this.upsertAvatarStudioProfile({
+      userId,
+      avatarId: studio?.avatarId ?? 'iris-avatar',
+      gender: studio?.gender ?? 'male',
+      demoCoins: nextCoins,
+      ownedItems: studio?.ownedItems ?? [],
+      equippedItems: studio?.equippedItems ?? {},
+      savedOutfits: studio?.savedOutfits ?? [],
+      updatedAt: new Date().toISOString(),
+    });
+
+    return { ok: true, goldCoins: nextCoins, claimedEvents: claimed };
   }
 
   public createUser(record: StoredUserRecord): void {

@@ -165,6 +165,25 @@ export async function fetchAccountProfile(token: string): Promise<UserProfile> {
   return res.profile;
 }
 
+export async function fetchEventStatus(token: string): Promise<string[]> {
+  const res = await apiRequest<{ claimedEvents: string[] }>('/api/events/status', { method: 'GET' }, token);
+  return res.claimedEvents;
+}
+
+export async function claimEventReward(
+  token: string,
+  eventId: string
+): Promise<{ ok: boolean; rewardCoins: number; goldCoins: number; claimedEvents: string[] }> {
+  return apiRequest<{ ok: boolean; rewardCoins: number; goldCoins: number; claimedEvents: string[] }>(
+    '/api/events/claim',
+    {
+      method: 'POST',
+      body: JSON.stringify({ eventId }),
+    },
+    token
+  );
+}
+
 export async function saveAccountProfile(
   token: string,
   updates: {

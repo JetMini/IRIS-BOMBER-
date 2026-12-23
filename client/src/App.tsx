@@ -41,6 +41,7 @@ import { ChatModal } from './components/ChatModal';
 import { CustomizeView } from './components/CustomizeView';
 import { GameView } from './components/GameView';
 import { ItemDropsView } from './components/ItemDropsView';
+import { EventsModal } from './components/EventsModal';
 import { MultiplayerView } from './components/MultiplayerView';
 import {
   PlayerProfileModal,
@@ -158,6 +159,7 @@ export const App: React.FC = () => {
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showQuickPlayModal, setShowQuickPlayModal] = useState(false);
   const [showRedeemModal, setShowRedeemModal] = useState(false);
+  const [showEventsModal, setShowEventsModal] = useState(false);
   const [redeemCode, setRedeemCode] = useState('');
   const [redeemStatus, setRedeemStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayerProfile | null>(null);
@@ -665,6 +667,19 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {showEventsModal && (
+        <EventsModal
+          authToken={authToken}
+          onClose={() => setShowEventsModal(false)}
+          onRequireLogin={() => setShowAuthModal(true)}
+          onCoinsUpdated={(newCoins) => {
+            const w = wardrobeService.load(profile.id);
+            wardrobeService.save({ ...w, demoCoins: newCoins });
+            setProfile((p) => ({ ...p }));
+          }}
+        />
+      )}
+
       {showRedeemModal && (
         <div
           className="overlay-modal"
@@ -880,6 +895,15 @@ export const App: React.FC = () => {
             }}
           >
             🎁 <span>{language === 'th' ? 'ไอเทมดรอป' : language === 'zh' ? '掉落道具' : 'Items'}</span>
+          </button>
+          <button
+            className="nav-pill"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setShowEventsModal(true);
+            }}
+          >
+            🎉 <span>{language === 'th' ? 'กิจกรรม' : language === 'zh' ? '活动' : 'Events'}</span>
           </button>
           <button
             className="nav-pill"
@@ -1319,6 +1343,19 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {showEventsModal && (
+        <EventsModal
+          authToken={authToken}
+          onClose={() => setShowEventsModal(false)}
+          onRequireLogin={() => setShowAuthModal(true)}
+          onCoinsUpdated={(newCoins) => {
+            const w = wardrobeService.load(profile.id);
+            wardrobeService.save({ ...w, demoCoins: newCoins });
+            setProfile((p) => ({ ...p }));
+          }}
+        />
       )}
 
       {showRedeemModal && (

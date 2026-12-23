@@ -470,6 +470,41 @@ app.get('/api/profile', (req, res) => {
   res.json({ profile: toPublicProfile(user) });
 });
 
+// Events: get claimed events status
+app.get('/api/events/status', (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'กรุณาเข้าสู่ระบบก่อน' });
+    return;
+  }
+  res.json({ claimedEvents: db.getClaimedEvents(user.id) });
+});
+
+// Events: claim promotional reward
+app.post('/api/events/claim', (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'กรุณาเข้าสู่ระบบก่อนรับรางวัลกิจกรรม' });
+    return;
+  }
+  const { eventId = '' } = req.body ?? {};
+  if (eventId !== 'new_player_1000') {
+    res.status(400).json({ error: 'ไม่พบกิจกรรมนี้' });
+    return;
+  }
+  const result = db.claimEventReward(user.id, 'new_player_1000', 1000);
+  if (!result.ok) {
+    res.status(409).json({ error: result.error, claimedEvents: result.claimedEvents });
+    return;
+  }
+  res.json({
+    ok: true,
+    rewardCoins: 1000,
+    goldCoins: result.goldCoins,
+    claimedEvents: result.claimedEvents,
+  });
+});
+
 // Save selected character, cosmetics & profile privacy (only allows equipping purchased characters)
 app.put('/api/profile', (req, res) => {
   const user = getAuthUser(req);
