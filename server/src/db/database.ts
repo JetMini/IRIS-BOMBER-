@@ -19,6 +19,7 @@ import {
 export interface StoredUserRecord {
   id: string;
   username: string;
+  email?: string | null;
   passwordHash: string;
   passwordSalt: string;
   role: 'player' | 'admin';
@@ -144,6 +145,11 @@ export class SQLiteDatabase implements IDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+    } catch {
+      // Column already exists
+    }
 
     // Reward / Gift Keys created by Admins
     this.db.exec(`
@@ -177,6 +183,7 @@ export class SQLiteDatabase implements IDatabase {
     return {
       id: String(row.id),
       username: String(row.username),
+      email: row.email ? String(row.email) : null,
       passwordHash: String(row.password_hash),
       passwordSalt: String(row.password_salt),
       role: row.role === 'admin' ? 'admin' : 'player',
@@ -210,6 +217,17 @@ export class SQLiteDatabase implements IDatabase {
     return row ? this.mapRow(row) : null;
   }
 
+  public findUserByEmail(email: string): StoredUserRecord | null {
+    const stmt = this.db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)');
+    const row = stmt.get(email.trim()) as Record<string, unknown> | undefined;
+    return row ? this.mapRow(row) : null;
+  }
+
+  public updateUserEmail(userId: string, email: string): StoredUserRecord | null {
+    this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email.trim().toLowerCase(), userId);
+    return this.findUserById(userId);
+  }
+
   public createUser(record: StoredUserRecord): void {
     const stmt = this.db.prepare(`
       INSERT INTO users (
@@ -236,6 +254,9 @@ export class SQLiteDatabase implements IDatabase {
       record.stats.powerUpsCollected,
       record.createdAt
     );
+    if (record.email) {
+      this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(record.email.trim().toLowerCase(), record.id);
+    }
   }
 
   public updateUserProfile(

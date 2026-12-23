@@ -121,6 +121,45 @@ export async function loginAccount(
   return res;
 }
 
+export async function sendGmailOtp(
+  email: string,
+  purpose: 'login' | 'register' | 'change_email'
+): Promise<{ ok: boolean; message: string; devCode?: string }> {
+  return apiRequest<{ ok: boolean; message: string; devCode?: string }>('/api/auth/gmail/send-otp', {
+    method: 'POST',
+    body: JSON.stringify({ email, purpose }),
+  });
+}
+
+export async function verifyGmailOtp(params: {
+  email: string;
+  code: string;
+  purpose: 'login' | 'register';
+  username?: string;
+  password?: string;
+}): Promise<{ token: string; profile: UserProfile }> {
+  const res = await apiRequest<{ token: string; profile: UserProfile }>('/api/auth/gmail/verify', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  localStorage.setItem(TOKEN_KEY, res.token);
+  return res;
+}
+
+export async function changeAccountEmail(params: {
+  username: string;
+  password: string;
+  newEmail: string;
+  code: string;
+}): Promise<{ ok: boolean; token: string; profile: UserProfile }> {
+  const res = await apiRequest<{ ok: boolean; token: string; profile: UserProfile }>('/api/auth/change-email', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  localStorage.setItem(TOKEN_KEY, res.token);
+  return res;
+}
+
 export async function fetchAccountProfile(token: string): Promise<UserProfile> {
   const res = await apiRequest<{ profile: UserProfile }>('/api/profile', { method: 'GET' }, token);
   return res.profile;

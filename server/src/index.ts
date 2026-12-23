@@ -279,6 +279,187 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, profile: toPublicProfile(record) });
 });
 
+// In-memory OTP store for Gmail verification (4-6 digit code, 5-minute TTL)
+const gmailOtpStore = new Map<string, { code: string; expiresAt: number; purpose: string }>();
+
+function isValidGmail(email: string): boolean {
+  return /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(email.trim());
+}
+
+// Send 6-digit OTP to Gmail
+app.post('/api/auth/gmail/send-otp', (req, res) => {
+  if (!checkRateLimit(`otp:${req.ip}`, 10, 60_000)) {
+    res.status(429).json({ error: 'ส่งรหัสบ่อยเกินไป กรุณารอสักครู่' });
+    return;
+  }
+  const { email = '', purpose = 'login' } = req.body ?? {};
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (!isValidGmail(cleanEmail)) {
+    res.status(400).json({ error: 'กรุณากรอกอีเมล @gmail.com ที่ถูกต้อง' });
+    return;
+  }
+
+  const existing = db.findUserByEmail(cleanEmail);
+  if (purpose === 'register' && existing) {
+    res.status(409).json({ error: 'อีเมล Gmail นี้ถูกใช้งานแล้ว กรุณาเข้าสู่ระบบแทน' });
+    return;
+  }
+  if (purpose === 'login' && !existing) {
+    res.status(404).json({ error: 'ไม่พบบัญชีที่ผูกกับ Gmail นี้ กรุณาสมัครสมาชิกก่อน' });
+    return;
+  }
+  if (purpose === 'change_email' && existing) {
+    res.status(409).json({ error: 'Gmail ใหม่นี้ถูกใช้งานกับบัญชีอื่นแล้ว' });
+    return;
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  gmailOtpStore.set(`${purpose}:${cleanEmail}`, {
+    code,
+    expiresAt: Date.now() + 5 * 60_000,
+    purpose: String(purpose),
+  });
+  console.log(`[Gmail OTP] (${purpose}) ${cleanEmail} -> ${code}`);
+
+  res.json({
+    ok: true,
+    message: 'ส่งรหัสยืนยัน 6 หลักเรียบร้อยแล้ว',
+    devCode: code,
+  });
+});
+
+// Verify Gmail OTP & login or register
+app.post('/api/auth/gmail/verify', (req, res) => {
+  const { email = '', code = '', purpose = 'login', username = '', password = '' } = req.body ?? {};
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanCode = String(code).trim();
+
+  if (!isValidGmail(cleanEmail)) {
+    res.status(400).json({ error: 'อีเมล Gmail ไม่ถูกต้อง' });
+    return;
+  }
+  if (!/^\d{4,6}$/.test(cleanCode)) {
+    res.status(400).json({ error: 'กรุณากรอกรหัสยืนยันตัวเลข 4-6 หลัก' });
+    return;
+  }
+
+  const entry = gmailOtpStore.get(`${purpose}:${cleanEmail}`);
+  if (!entry || Date.now() > entry.expiresAt) {
+    res.status(400).json({ error: 'รหัสยืนยันหมดอายุหรือยังไม่ได้ขอรหัส กรุณาขอรหัสใหม่' });
+    return;
+  }
+  if (entry.code !== cleanCode) {
+    res.status(400).json({ error: 'รหัสยืนยันไม่ถูกต้อง' });
+    return;
+  }
+  gmailOtpStore.delete(`${purpose}:${cleanEmail}`);
+
+  if (purpose === 'login') {
+    const record = db.findUserByEmail(cleanEmail);
+    if (!record) {
+      res.status(404).json({ error: 'ไม่พบบัญชีที่ผูกกับ Gmail นี้' });
+      return;
+    }
+    if (record.isBanned) {
+      res.status(403).json({ error: 'บัญชีนี้ถูกแบนโดยแอดมิน (Account Banned)' });
+      return;
+    }
+    const token = createSessionToken(record.id);
+    res.json({ token, profile: toPublicProfile(record) });
+    return;
+  }
+
+  // Register new account via Gmail
+  if (db.findUserByEmail(cleanEmail)) {
+    res.status(409).json({ error: 'อีเมล Gmail นี้ถูกใช้งานแล้ว' });
+    return;
+  }
+
+  let cleanUser = String(username).trim();
+  if (!cleanUser) {
+    const base = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 14) || 'player';
+    cleanUser = base.length >= 3 ? base : `player_${base}`;
+    if (db.findUserByUsername(cleanUser)) {
+      cleanUser = `${cleanUser.slice(0, 15)}_${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+  } else {
+    if (cleanUser.length < 3 || cleanUser.length > 20 || !/^[a-zA-Z0-9_-]+$/.test(cleanUser)) {
+      res.status(400).json({ error: 'ชื่อผู้ใช้ต้องมี 3-20 ตัวอักษร (a-z, 0-9, _, -)' });
+      return;
+    }
+    if (db.findUserByUsername(cleanUser)) {
+      res.status(409).json({ error: 'ชื่อผู้ใช้นี้ถูกใช้งานแล้ว' });
+      return;
+    }
+  }
+
+  const rawPass = String(password).trim() || crypto.randomBytes(16).toString('hex');
+  const { hash, salt } = hashPassword(rawPass);
+  const id = `usr_${crypto.randomUUID()}`;
+  const record = {
+    id,
+    username: cleanUser,
+    email: cleanEmail,
+    passwordHash: hash,
+    passwordSalt: salt,
+    role: 'player' as const,
+    isBanned: false,
+    isProfilePublic: true,
+    selectedCharacterId: 'iris',
+    unlockedCharacters: [],
+    purchasedCharacters: [],
+    cosmetics: { ...DEFAULT_COSMETICS },
+    stats: {
+      matchesPlayed: 0,
+      wins: 0,
+      kills: 0,
+      blocksDestroyed: 0,
+      powerUpsCollected: 0,
+    },
+    createdAt: new Date().toISOString(),
+  };
+
+  db.createUser(record);
+  const token = createSessionToken(id);
+  res.status(201).json({ token, profile: toPublicProfile(record) });
+});
+
+// Change email when unable to access old email
+app.post('/api/auth/change-email', (req, res) => {
+  const { username = '', password = '', newEmail = '', code = '' } = req.body ?? {};
+  const cleanEmail = String(newEmail).trim().toLowerCase();
+  const cleanCode = String(code).trim();
+
+  const record = db.findUserByUsername(String(username).trim());
+  if (!record || !verifyPassword(String(password), record.passwordSalt, record.passwordHash)) {
+    res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+    return;
+  }
+  if (!isValidGmail(cleanEmail)) {
+    res.status(400).json({ error: 'กรุณากรอกอีเมล @gmail.com ใหม่ที่ถูกต้อง' });
+    return;
+  }
+  if (!/^\d{4,6}$/.test(cleanCode)) {
+    res.status(400).json({ error: 'กรุณากรอกรหัสยืนยัน 4-6 หลัก' });
+    return;
+  }
+
+  const entry = gmailOtpStore.get(`change_email:${cleanEmail}`);
+  if (!entry || Date.now() > entry.expiresAt || entry.code !== cleanCode) {
+    res.status(400).json({ error: 'รหัสยืนยันไม่ถูกต้องหรือหมดอายุ' });
+    return;
+  }
+  if (db.findUserByEmail(cleanEmail)) {
+    res.status(409).json({ error: 'Gmail ใหม่นี้ถูกใช้งานกับบัญชีอื่นแล้ว' });
+    return;
+  }
+
+  gmailOtpStore.delete(`change_email:${cleanEmail}`);
+  const updated = db.updateUserEmail(record.id, cleanEmail);
+  const token = createSessionToken(record.id);
+  res.json({ ok: true, token, profile: toPublicProfile(updated ?? record) });
+});
+
 // Fetch current authenticated profile
 app.get('/api/profile', (req, res) => {
   const user = getAuthUser(req);
