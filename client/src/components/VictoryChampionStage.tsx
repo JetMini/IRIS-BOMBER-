@@ -97,7 +97,7 @@ export const VictoryChampionStage: React.FC<VictoryChampionStageProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const isSpriteChar = Boolean(charDef.spriteBasePath || charDef.avatar3dId);
+    const isSpriteChar = Boolean(charDef.spriteBasePath || charDef.avatar3dId || charDef.model3dPath);
     let animId = 0;
     let time = 0;
     let last = performance.now();

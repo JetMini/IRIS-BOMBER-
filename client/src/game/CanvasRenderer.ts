@@ -23,6 +23,7 @@ import { getCharacterSpriteFrame } from './SpriteLoader';
 import {
   DEFAULT_3D_OUTFIT_MARKER,
   getBakedAvatarFrame,
+  getBakedGlbFrame,
 } from './avatarSpriteRegistry';
 import { getPerformanceSettings } from '../services/performanceSettings';
 
@@ -1177,6 +1178,28 @@ export function drawCartoonCharacter(
     if (baked) {
       const idleBreath = isMoving ? 0 : Math.sin(animTime * 1.4) * radius * 0.035;
       const drawH = radius * 2.95;
+      const aspect = baked.width / baked.height;
+      const drawW = drawH * aspect;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + radius * 0.78, radius * 0.62, radius * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(cx, cy + radius * 0.86 - idleBreath);
+      ctx.drawImage(baked, -drawW / 2, -drawH, drawW, drawH);
+      ctx.restore();
+      return;
+    }
+  }
+
+  // 1b. If this character uses a standalone 3D .glb model, render its auto-fitted baked 3D sprite!
+  if (charDef.model3dPath) {
+    const baked = getBakedGlbFrame(charDef.model3dPath, facing, animTime, isMoving);
+    if (baked) {
+      const idleBreath = isMoving ? 0 : Math.sin(animTime * 1.4) * radius * 0.035;
+      const drawH = radius * 2.85;
       const aspect = baked.width / baked.height;
       const drawW = drawH * aspect;
 

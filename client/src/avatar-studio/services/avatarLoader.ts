@@ -273,7 +273,7 @@ export function disposeObject3D(obj: THREE.Object3D | null | undefined, disposeT
   });
 }
 
-function cloneGltfSceneWithSkinnedMeshes(sourceScene: THREE.Object3D): {
+export function cloneGltfSceneWithSkinnedMeshes(sourceScene: THREE.Object3D): {
   clonedRoot: THREE.Object3D;
   rawBonesByName: Map<string, THREE.Bone>;
   primarySkeleton: THREE.Skeleton | null;

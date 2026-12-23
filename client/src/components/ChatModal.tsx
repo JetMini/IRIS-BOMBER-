@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ChatChannel, ChatMessage, TeamId, UserProfile } from '@iris-bomber/shared';
+import {
+  containsProfanity,
+  type ChatChannel,
+  type ChatMessage,
+  type TeamId,
+  type UserProfile,
+} from '@iris-bomber/shared';
 import { Globe, MessageSquare, Send, Shield, Users, X } from 'lucide-react';
 import { soundManager } from '../audio/SoundManager';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -17,6 +23,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({ profile, onInspectPlayer, 
   const [channel, setChannel] = useState<ChatChannel>('world');
   const [teamColor, setTeamColor] = useState<TeamId>('red');
   const [text, setText] = useState('');
+  const [chatWarning, setChatWarning] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<ChatChannel, ChatMessage[]>>({
     world: [],
     friends: [],
@@ -47,6 +54,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({ profile, onInspectPlayer, 
     e.preventDefault();
     const clean = text.trim();
     if (!clean) return;
+    if (containsProfanity(clean)) {
+      setChatWarning(
+        language === 'th'
+          ? '⚠ ห้ามใช้คำหยาบคาย ด่าบุพการี หรือคำลามกอนาจารในช่องแชต!'
+          : language === 'zh'
+          ? '⚠ 聊天室禁止使用粗俗或侮辱性词汇！'
+          : '⚠ Profanity or abusive language is not allowed in chat!'
+      );
+      return;
+    }
+    setChatWarning(null);
     soundManager.playMenuClick();
     multiplayerService.sendChatMessage({
       channel,
@@ -97,6 +115,21 @@ export const ChatModal: React.FC<ChatModalProps> = ({ profile, onInspectPlayer, 
           </button>
         </div>
 
+        {chatWarning && (
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'rgba(127, 29, 29, 0.8)',
+              border: '1px solid #ef4444',
+              color: '#fecaca',
+              fontSize: '0.82rem',
+              fontWeight: 800,
+            }}
+          >
+            {chatWarning}
+          </div>
+        )}
         {/* 3 Channel Tabs: World / Friends / Team */}
         <div className="grid-3" style={{ gap: 8 }}>
           <button

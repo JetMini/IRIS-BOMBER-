@@ -167,6 +167,48 @@ export function getBakedAvatarFrame(
   return sprite.idle[facing] ?? null;
 }
 
+const glbCache = new Map<string, BakedAvatarSprite>();
+const pendingGlbs = new Set<string>();
+
+export function ensureBakedGlbSprite(model3dPath: string): BakedAvatarSprite | null {
+  if (typeof document === 'undefined' || !model3dPath) return null;
+  const cached = glbCache.get(model3dPath);
+  if (cached) return cached;
+
+  if (!pendingGlbs.has(model3dPath)) {
+    pendingGlbs.add(model3dPath);
+    import('../avatar-studio/services/avatarSpriteBaker')
+      .then(({ bakeStandaloneGlbSprite }) => bakeStandaloneGlbSprite(model3dPath))
+      .then((sprite) => {
+        pendingGlbs.delete(model3dPath);
+        if (sprite) {
+          glbCache.set(model3dPath, sprite);
+          notifyBakedAvatarsUpdated();
+        }
+      })
+      .catch(() => {
+        pendingGlbs.delete(model3dPath);
+      });
+  }
+  return null;
+}
+
+export function getBakedGlbFrame(
+  model3dPath: string,
+  facing: Direction,
+  animTime: number,
+  isMoving: boolean
+): HTMLCanvasElement | null {
+  const sprite = ensureBakedGlbSprite(model3dPath);
+  if (!sprite) return null;
+  const frames = sprite.walk[facing];
+  if (isMoving && frames && frames.length > 0) {
+    const idx = Math.floor(Math.abs(animTime) * 1.5) % frames.length;
+    return frames[idx] ?? sprite.idle[facing] ?? null;
+  }
+  return sprite.idle[facing] ?? null;
+}
+
 export function registerBakedAvatar(playerId: string, sprite: BakedAvatarSprite): void {
   playerRegistry.set(playerId, sprite);
   notifyBakedAvatarsUpdated();

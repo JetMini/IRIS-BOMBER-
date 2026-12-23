@@ -959,3 +959,48 @@
     flex-direction: column;
   }
 }
+
+/* ==========================================================================
+   ~30% Translucent Glass UI Override (balanced glass so background & text both pop)
+   ========================================================================== */
+.rgb-topbar,
+.rgb-leaderboard,
+.rgb-footer {
+  background: rgba(11, 17, 48, 0.32) !important;
+  backdrop-filter: blur(6px);
+}
+
+.character-card::before {
+  background: radial-gradient(
+    ellipse at 50% 60%,
+    rgba(45, 168, 255, 0.2) 0%,
+    rgba(16, 26, 76, 0.32) 56%,
+    rgba(8, 12, 40, 0.38) 100%
+  ) !important;
+}
+
+.menu-area::before {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 24, 68, 0.3),
+    rgba(8, 13, 40, 0.36)
+  ) !important;
+}
+
+.rank-card,
+.quick-stats > div,
+.player-chip,
+.currency,
+.nav-pill,
+.icon-btn {
+  background: rgba(13, 21, 58, 0.32) !important;
+}
+
+.panel {
+  background: rgba(14, 21, 58, 0.34) !important;
+  backdrop-filter: blur(6px);
+}
+
+.card {
+  background: rgba(19, 28, 72, 0.32) !important;
+}

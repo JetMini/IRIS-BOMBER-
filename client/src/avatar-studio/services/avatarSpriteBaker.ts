@@ -11,9 +11,11 @@ import { getAvatarItemById } from '../data/clothingItems';
 import type { EquipmentSlot, EquippedItemsMap } from '../types/clothing';
 import {
   attachClothingItemToRig,
+  cloneGltfSceneWithSkinnedMeshes,
   disposeObject3D,
   loadBaseAvatarRig,
   resolveAnimationClip,
+  tryLoadGltfAsset,
 } from './avatarLoader';
 
 const FRAME_W = 320;
@@ -168,6 +170,133 @@ export function bakeAvatarSprites(
   const next = bakeQueuePromise.then(
     () => runBakeBatch(requests, onProgress),
     () => runBakeBatch(requests, onProgress)
+  );
+  bakeQueuePromise = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+async function runBakeStandaloneGlb(model3dPath: string): Promise<BakedAvatarSprite | null> {
+  const gltf = await tryLoadGltfAsset(model3dPath);
+  if (!gltf) return null;
+
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(FRAME_W, FRAME_H, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight('#ffffff', '#8899bb', 1.6));
+  const key = new THREE.DirectionalLight('#ffffff', 1.9);
+  key.position.set(1.8, 3.2, 4.2);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight('#bcd8ff', 0.9);
+  fill.position.set(-2.2, 1.4, -3);
+  scene.add(fill);
+
+  const worldH = 1.90;
+  const worldW = (worldH * FRAME_W) / FRAME_H;
+  const camera = new THREE.OrthographicCamera(
+    -worldW / 2,
+    worldW / 2,
+    worldH / 2,
+    -worldH / 2,
+    0.1,
+    20
+  );
+  camera.position.set(0, 0.93, 6);
+  camera.lookAt(0, 0.93, 0);
+
+  const wrapper = new THREE.Group();
+  const { clonedRoot: modelRoot } = cloneGltfSceneWithSkinnedMeshes(gltf.scene);
+
+  // Auto-fit & ground-align any standalone .glb model cleanly onto (0, 0, 0)
+  modelRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const maxDim = Math.max(size.y, size.x * 0.95, 0.001);
+  const targetHeight = 1.46;
+  const scale = targetHeight / maxDim;
+
+  modelRoot.scale.setScalar(scale);
+  modelRoot.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+  wrapper.add(modelRoot);
+  scene.add(wrapper);
+
+  const idle = {} as Record<Direction, HTMLCanvasElement>;
+  const walk = {} as Record<Direction, HTMLCanvasElement[]>;
+
+  try {
+    const clips = gltf.animations ?? [];
+    const walkClip =
+      clips.find((c) => /walk|run|move/i.test(c.name)) ??
+      clips.find((c) => !/idle|tpose/i.test(c.name)) ??
+      null;
+    const idleClip = clips.find((c) => /idle/i.test(c.name)) ?? null;
+    const mixer = clips.length > 0 ? new THREE.AnimationMixer(modelRoot) : null;
+
+    const poseClip = (clip: THREE.AnimationClip | null, t: number) => {
+      if (!mixer || !clip) return;
+      mixer.stopAllAction();
+      const action = mixer.clipAction(clip);
+      action.reset();
+      action.play();
+      mixer.setTime(t);
+      modelRoot.updateMatrixWorld(true);
+    };
+
+    for (const dir of DIRECTIONS) {
+      wrapper.rotation.set(0, FACING_ROTATION[dir], 0);
+      wrapper.position.set(0, 0, 0);
+      wrapper.updateMatrixWorld(true);
+
+      if (idleClip) poseClip(idleClip, 0);
+      renderer.render(scene, camera);
+      idle[dir] = snapshot(renderer);
+
+      walk[dir] = [];
+      const dur = walkClip?.duration ?? 1;
+      for (let f = 0; f < WALK_FRAMES; f++) {
+        const phase = (f / WALK_FRAMES) * Math.PI * 2;
+        if (walkClip) {
+          poseClip(walkClip, (f / WALK_FRAMES) * dur);
+        } else {
+          // Crisp procedural arcade walk bounce, forward lean & stride sway
+          wrapper.position.y = Math.abs(Math.sin(phase)) * 0.085;
+          wrapper.rotation.z = Math.sin(phase) * 0.055;
+          wrapper.rotation.x = 0.06;
+        }
+        wrapper.updateMatrixWorld(true);
+        renderer.render(scene, camera);
+        walk[dir].push(snapshot(renderer));
+      }
+    }
+
+    mixer?.stopAllAction();
+    return { aspect: FRAME_W / FRAME_H, idle, walk };
+  } finally {
+    scene.remove(wrapper);
+    disposeObject3D(wrapper, false);
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}
+
+export function bakeStandaloneGlbSprite(model3dPath: string): Promise<BakedAvatarSprite | null> {
+  const next = bakeQueuePromise.then(
+    () => runBakeStandaloneGlb(model3dPath),
+    () => runBakeStandaloneGlb(model3dPath)
   );
   bakeQueuePromise = next.then(
     () => undefined,

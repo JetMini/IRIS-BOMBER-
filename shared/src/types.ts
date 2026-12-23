@@ -92,6 +92,8 @@ export interface CharacterDef {
   spriteBasePath?: string;
   /** Optional 3D Universal Base Avatar ID rendered via the 3D Avatar Studio sprite baker */
   avatar3dId?: 'iris_chibi_male_v1' | 'iris_chibi_female_v1';
+  /** Optional standalone 3D .glb model path rendered via the 3D sprite baker */
+  model3dPath?: string;
 }
 
 export interface MapThemeDef {
@@ -376,6 +378,8 @@ export interface UserProfile {
   id: string;
   username: string;
   isGuest: boolean;
+  role?: 'player' | 'admin';
+  isBanned?: boolean;
   isProfilePublic?: boolean;
   selectedCharacterId: string;
   unlockedCharacters: string[];

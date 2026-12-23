@@ -47,14 +47,15 @@ export const CharacterPreviewCanvas: React.FC<Props> = ({
     if (!ctx) return;
 
     const charDef = getCharacterById(characterId);
-    const isSpriteChar = Boolean(charDef.spriteBasePath || charDef.avatar3dId);
+    const isSpriteChar = Boolean(charDef.spriteBasePath || charDef.avatar3dId || charDef.model3dPath);
+    const isTall3dAvatar = Boolean(charDef.avatar3dId);
 
-    // Tall 3D humanoids get the full 2x pop-out multiplier; wide chibi/cartoon sprites scale slightly gentler so wide ears/capes never clip horizontally
+    // Tall 3D humanoids get the full 2x pop-out multiplier; chibi/GLB/cartoon sprites use a uniform frame-fit scale
     const effectiveScale =
-      scaleMultiplier > 1.2 && !charDef.avatar3dId
+      scaleMultiplier > 1.2 && !isTall3dAvatar
         ? 1 + (scaleMultiplier - 1) * 0.76
         : scaleMultiplier;
-    const baseRatio = charDef.avatar3dId ? 0.36 : charDef.spriteBasePath ? 0.34 : 0.29;
+    const baseRatio = isTall3dAvatar ? 0.36 : charDef.model3dPath ? 0.33 : charDef.spriteBasePath ? 0.34 : 0.29;
     const radius = baseWidth * baseRatio * effectiveScale;
 
     // Anchor all character types consistently by their true boots/feet bottom line
@@ -83,9 +84,10 @@ export const CharacterPreviewCanvas: React.FC<Props> = ({
     // Also subscribe to 3D baked-avatar completion and async PNG load retries.
     if (!animateWalk) {
       drawFrame(0, false);
-      const unsubBaked = charDef.avatar3dId
-        ? onBakedAvatarReady(() => drawFrame(0, false))
-        : undefined;
+      const unsubBaked =
+        charDef.avatar3dId || charDef.model3dPath
+          ? onBakedAvatarReady(() => drawFrame(0, false))
+          : undefined;
 
       if (!charDef.spriteBasePath) {
         return () => {

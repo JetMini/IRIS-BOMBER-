@@ -21,12 +21,24 @@ export interface StoredUserRecord {
   username: string;
   passwordHash: string;
   passwordSalt: string;
+  role: 'player' | 'admin';
+  isBanned: boolean;
   isProfilePublic: boolean;
   selectedCharacterId: string;
   unlockedCharacters: string[];
   purchasedCharacters: string[];
   cosmetics: CosmeticLoadout;
   stats: PlayerStats;
+  createdAt: string;
+}
+
+export interface StoredRewardKey {
+  code: string;
+  rewardCoins: number;
+  maxUses: number;
+  usedCount: number;
+  usedByUserIds: string[];
+  createdBy: string;
   createdAt: string;
 }
 
@@ -122,6 +134,29 @@ export class SQLiteDatabase implements IDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'player'");
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.exec('ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Column already exists
+    }
+
+    // Reward / Gift Keys created by Admins
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS reward_keys (
+        code TEXT PRIMARY KEY,
+        reward_coins INTEGER NOT NULL,
+        max_uses INTEGER NOT NULL DEFAULT 1,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        used_by_json TEXT NOT NULL DEFAULT '[]',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
 
     // Separate table for 3D Avatar Studio (zero interference with existing users table)
     this.db.exec(`
@@ -144,6 +179,8 @@ export class SQLiteDatabase implements IDatabase {
       username: String(row.username),
       passwordHash: String(row.password_hash),
       passwordSalt: String(row.password_salt),
+      role: row.role === 'admin' ? 'admin' : 'player',
+      isBanned: Number(row.is_banned ?? 0) !== 0,
       isProfilePublic: Number(row.is_profile_public ?? 1) !== 0,
       selectedCharacterId: String(row.selected_character_id),
       unlockedCharacters: JSON.parse(String(row.unlocked_characters_json)),
@@ -176,16 +213,18 @@ export class SQLiteDatabase implements IDatabase {
   public createUser(record: StoredUserRecord): void {
     const stmt = this.db.prepare(`
       INSERT INTO users (
-        id, username, password_hash, password_salt,
+        id, username, password_hash, password_salt, role, is_banned,
         selected_character_id, unlocked_characters_json, purchased_characters_json, cosmetics_json,
         matches_played, wins, kills, blocks_destroyed, powerups_collected, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       record.id,
       record.username,
       record.passwordHash,
       record.passwordSalt,
+      record.role ?? 'player',
+      record.isBanned ? 1 : 0,
       record.selectedCharacterId,
       JSON.stringify(record.unlockedCharacters),
       JSON.stringify(record.purchasedCharacters ?? []),
@@ -345,6 +384,84 @@ export class SQLiteDatabase implements IDatabase {
     );
     return this.getAvatarStudioProfile(record.userId) ?? { ...record, updatedAt: now };
   }
+
+  public listAllUsers(): Array<StoredUserRecord & { goldCoins: number }> {
+    const stmt = this.db.prepare('SELECT * FROM users ORDER BY created_at DESC');
+    const rows = stmt.all() as Array<Record<string, unknown>>;
+    return rows.map((row) => {
+      const user = this.mapRow(row);
+      const studio = this.getAvatarStudioProfile(user.id);
+      return { ...user, goldCoins: studio?.demoCoins ?? 3500 };
+    });
+  }
+
+  public setUserRole(userId: string, role: 'player' | 'admin'): StoredUserRecord | null {
+    this.db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, userId);
+    return this.findUserById(userId);
+  }
+
+  public setUserBanned(userId: string, isBanned: boolean): StoredUserRecord | null {
+    this.db.prepare('UPDATE users SET is_banned = ? WHERE id = ?').run(isBanned ? 1 : 0, userId);
+    return this.findUserById(userId);
+  }
+
+  public createRewardKey(key: StoredRewardKey): StoredRewardKey {
+    this.db
+      .prepare(
+        `INSERT INTO reward_keys (code, reward_coins, max_uses, used_count, used_by_json, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        key.code,
+        key.rewardCoins,
+        key.maxUses,
+        key.usedCount,
+        JSON.stringify(key.usedByUserIds),
+        key.createdBy,
+        key.createdAt
+      );
+    return key;
+  }
+
+  public listRewardKeys(): StoredRewardKey[] {
+    const rows = this.db
+      .prepare('SELECT * FROM reward_keys ORDER BY created_at DESC LIMIT 50')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      code: String(r.code),
+      rewardCoins: Number(r.reward_coins),
+      maxUses: Number(r.max_uses),
+      usedCount: Number(r.used_count),
+      usedByUserIds: JSON.parse(String(r.used_by_json || '[]')),
+      createdBy: String(r.created_by),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public getRewardKey(code: string): StoredRewardKey | null {
+    const row = this.db
+      .prepare('SELECT * FROM reward_keys WHERE UPPER(code) = UPPER(?)')
+      .get(code) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      code: String(row.code),
+      rewardCoins: Number(row.reward_coins),
+      maxUses: Number(row.max_uses),
+      usedCount: Number(row.used_count),
+      usedByUserIds: JSON.parse(String(row.used_by_json || '[]')),
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at),
+    };
+  }
+
+  public markRewardKeyUsed(code: string, userId: string): void {
+    const key = this.getRewardKey(code);
+    if (!key) return;
+    const nextUsers = [...key.usedByUserIds, userId];
+    this.db
+      .prepare('UPDATE reward_keys SET used_count = ?, used_by_json = ? WHERE code = ?')
+      .run(key.usedCount + 1, JSON.stringify(nextUsers), key.code);
+  }
 }
 
 export function toPublicProfile(rec: StoredUserRecord): UserProfile {
@@ -352,6 +469,8 @@ export function toPublicProfile(rec: StoredUserRecord): UserProfile {
     id: rec.id,
     username: rec.username,
     isGuest: false,
+    role: rec.role,
+    isBanned: rec.isBanned,
     isProfilePublic: rec.isProfilePublic,
     selectedCharacterId: rec.selectedCharacterId,
     unlockedCharacters: rec.purchasedCharacters,

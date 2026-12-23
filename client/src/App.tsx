@@ -15,7 +15,7 @@ import {
   type UserProfile,
 } from '@iris-bomber/shared';
 import {
-  Globe,
+  Gift,
   KeyRound,
   LogIn,
   Package,
@@ -23,12 +23,15 @@ import {
   Play,
   PlusCircle,
   Settings,
+  ShieldAlert,
   Sparkles,
   Trophy,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import { soundManager } from './audio/SoundManager';
+import { AdminModal } from './components/AdminModal';
 import { fetchOnlineAvatarProfile } from './avatar-studio/services/onlineAvatarSync';
 import { grantDemoTestingCoins } from './avatar-studio/services/shopService';
 import { wardrobeService } from './avatar-studio/services/wardrobeService';
@@ -105,14 +108,6 @@ export const App: React.FC = () => {
     return 'menu';
   });
 
-  const openAvatarStudio = useCallback(() => {
-    soundManager.playMenuClick();
-    if (typeof window !== 'undefined' && window.location.pathname !== '/avatar-studio') {
-      window.history.pushState({}, '', '/avatar-studio');
-    }
-    setScreen('avatar_studio');
-  }, []);
-
   const closeAvatarStudio = useCallback(() => {
     if (typeof window !== 'undefined' && window.location.pathname === '/avatar-studio') {
       window.history.pushState({}, '', '/');
@@ -135,6 +130,17 @@ export const App: React.FC = () => {
   }, []);
   const [heroFrame, setHeroFrame] = useState<HeroFrameId>(() => getSavedHeroFrame());
   const [profile, setProfile] = useState<UserProfile>(() => loadGuestProfile());
+  const openAvatarStudio = useCallback(() => {
+    if (profile.role !== 'admin') {
+      soundManager.playMenuClick();
+      return;
+    }
+    soundManager.playMenuClick();
+    if (typeof window !== 'undefined' && window.location.pathname !== '/avatar-studio') {
+      window.history.pushState({}, '', '/avatar-studio');
+    }
+    setScreen('avatar_studio');
+  }, [profile.role]);
   useEffect(() => {
     setActiveAvatarLocalPlayerId(profile.id);
     if (!CHARACTERS.some((c) => c.id === profile.selectedCharacterId)) {
@@ -149,6 +155,11 @@ export const App: React.FC = () => {
   const [topFive, setTopFive] = useState<LeaderboardEntry[]>([]);
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [showChatModal, setShowChatModal] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showQuickPlayModal, setShowQuickPlayModal] = useState(false);
+  const [showRedeemModal, setShowRedeemModal] = useState(false);
+  const [redeemCode, setRedeemCode] = useState('');
+  const [redeemStatus, setRedeemStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayerProfile | null>(null);
   const [walletTick, setWalletTick] = useState(0);
   const [characterNotice, setCharacterNotice] = useState<string | null>(null);
@@ -383,8 +394,15 @@ export const App: React.FC = () => {
       return;
     }
     soundManager.playMenuClick();
+    setShowQuickPlayModal(true);
+  };
+
+  const launchQuickPlayMatch = (playerCount: 4 | 8) => {
+    soundManager.playMenuClick();
+    setShowQuickPlayModal(false);
     const randomMap = ALL_MAP_IDS[Math.floor(Math.random() * ALL_MAP_IDS.length)];
     const otherChars = CHARACTERS.filter((c) => c.id !== profile.selectedCharacterId);
+    const botCount = playerCount - 1;
 
     const participants: MatchParticipantConfig[] = [
       {
@@ -399,23 +417,26 @@ export const App: React.FC = () => {
           profile.selectedCharacterId
         ),
       },
-      ...otherChars.slice(0, 3).map((c, idx) => ({
-        id: `bot_${idx + 1}`,
-        name: `${c.name} AI`,
-        characterId: c.id,
-        team: 'none' as const,
-        isBot: true,
-        aiDifficulty: 'normal' as const,
-        cosmetics: { ...DEFAULT_COSMETICS },
-      })),
+      ...Array.from({ length: botCount }, (_, idx) => {
+        const c = otherChars[idx % otherChars.length];
+        return {
+          id: `bot_${idx + 1}`,
+          name: `${c.name} AI`,
+          characterId: c.id,
+          team: 'none' as const,
+          isBot: true,
+          aiDifficulty: 'normal' as const,
+          cosmetics: { ...DEFAULT_COSMETICS },
+        };
+      }),
     ];
 
     setLocalMatch({
       config: {
-        mode: 'ffa_4',
+        mode: playerCount === 8 ? 'ffa_8' : 'ffa_4',
         mapId: randomMap,
-        maxPlayers: 4,
-        botCount: 3,
+        maxPlayers: playerCount,
+        botCount,
         aiDifficulty: 'normal',
         friendlyFire: false,
         enableHearts: true,
@@ -576,7 +597,7 @@ export const App: React.FC = () => {
     return <SettingsView onBack={() => setScreen('menu')} />;
   }
 
-  if (screen === 'avatar_studio') {
+  if (screen === 'avatar_studio' && profile.role === 'admin') {
     return (
       <Suspense
         fallback={
@@ -603,7 +624,133 @@ export const App: React.FC = () => {
           onOpenAuth={() => setShowAuthModal(true)}
           onBackToMainMenu={closeAvatarStudio}
         />
-        {showAuthModal && (
+        {showQuickPlayModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 105 }}
+          onClick={() => setShowQuickPlayModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 26, maxWidth: 420, width: '100%', textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ fontSize: '1.35rem', color: '#fde047', margin: 0 }}>
+                {language === 'th' ? 'เลือกจำนวนผู้เล่น (เล่นทันที)' : language === 'zh' ? '选择人数 (快速开始)' : 'Quick Play Mode'}
+              </h3>
+              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowQuickPlayModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <button
+                className="game-button primary"
+                style={{ width: '100%', padding: '14px 18px' }}
+                onClick={() => launchQuickPlayMatch(4)}
+              >
+                <Users size={20} />{' '}
+                <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : language === 'zh' ? '4人混战模式' : '4 Players Battle'}</span>
+              </button>
+              <button
+                className="game-button cyan"
+                style={{ width: '100%', padding: '14px 18px' }}
+                onClick={() => launchQuickPlayMatch(8)}
+              >
+                <Users size={20} />{' '}
+                <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : language === 'zh' ? '8人混战模式' : '8 Players Battle'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRedeemModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 105 }}
+          onClick={() => setShowRedeemModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 24, maxWidth: 400, width: '100%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: '1.25rem', color: '#fde047', margin: 0 }}>
+                <Gift size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                {language === 'th' ? 'กรอกคีย์รับรางวัล' : 'Redeem Reward Key'}
+              </h3>
+              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowRedeemModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!authToken) {
+                  setRedeemStatus({ text: 'กรุณาเข้าสู่ระบบก่อนใช้คีย์รางวัล', ok: false });
+                  return;
+                }
+                const res = await fetch('/api/keys/redeem', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${authToken}`,
+                  },
+                  body: JSON.stringify({ code: redeemCode }),
+                });
+                const data = (await res.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  rewardCoins?: number;
+                  goldCoins?: number;
+                  error?: string;
+                };
+                if (res.ok && data.ok) {
+                  soundManager.playVictory();
+                  const w = wardrobeService.load(profile.id);
+                  wardrobeService.save({ ...w, demoCoins: data.goldCoins ?? w.demoCoins });
+                  setWalletTick((v) => v + 1);
+                  setRedeemCode('');
+                  setRedeemStatus({
+                    text: `รับรางวัล +${data.rewardCoins?.toLocaleString()} เหรียญทองสำเร็จ!`,
+                    ok: true,
+                  });
+                } else {
+                  setRedeemStatus({ text: data.error || 'ไม่สามารถใช้คีย์ได้', ok: false });
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              <input
+                className="input"
+                placeholder="เช่น IRIS-XXXXXX"
+                value={redeemCode}
+                onChange={(e) => setRedeemCode(e.target.value)}
+              />
+              {redeemStatus && (
+                <div style={{ color: redeemStatus.ok ? '#86efac' : '#fca5a5', fontSize: '0.84rem', fontWeight: 700 }}>
+                  {redeemStatus.text}
+                </div>
+              )}
+              <button type="submit" className="btn btn-gold">
+                {language === 'th' ? 'ยืนยันรับของรางวัล' : 'Redeem'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAdminModal && profile.role === 'admin' && authToken && (
+        <AdminModal
+          authToken={authToken}
+          onOpenAvatarStudio={openAvatarStudio}
+          onWalletUpdated={() => setWalletTick((v) => v + 1)}
+          onClose={() => setShowAdminModal(false)}
+        />
+      )}
+
+      {showAuthModal && (
           <AuthModal
             onClose={() => setShowAuthModal(false)}
             onSuccess={(accProfile, token) => {
@@ -862,7 +1009,7 @@ export const App: React.FC = () => {
             <div className="button-grid two">
               <button className="game-button primary" onClick={handleQuickPlay}>
                 <Play size={22} />
-                <span>{t.quickPlay}</span>
+                <span>{language === 'th' ? 'เล่นทันที' : language === 'zh' ? '立即开始' : 'QUICK PLAY'}</span>
               </button>
               <button
                 className="game-button primary ranked-hero-btn"
@@ -881,7 +1028,7 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            {/* Merged Create Room (includes Solo & Team modes) + Multiplayer + Join Room + Item Drops */}
+            {/* Create Room + Join Room + Item Drops + Redeem Key */}
             <div className="button-grid two">
               <button
                 className="game-button green"
@@ -893,17 +1040,6 @@ export const App: React.FC = () => {
                 }}
               >
                 <PlusCircle size={19} /> {t.createRoom}
-              </button>
-              <button
-                className="game-button cyan"
-                onClick={() => {
-                  requireOwnedCharacter(() => {
-                    soundManager.playMenuClick();
-                    setScreen('multiplayer_browse');
-                  });
-                }}
-              >
-                <Globe size={20} /> {t.multiplayer}
               </button>
               <button
                 className="game-button dark"
@@ -925,6 +1061,17 @@ export const App: React.FC = () => {
               >
                 <Package size={18} />{' '}
                 {language === 'th' ? 'ไอเทมดรอป' : language === 'zh' ? '掉落道具' : 'ITEM DROPS'}
+              </button>
+              <button
+                className="game-button cyan"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setRedeemStatus(null);
+                  setShowRedeemModal(true);
+                }}
+              >
+                <Gift size={18} />{' '}
+                {language === 'th' ? 'ใช้คีย์รางวัล' : language === 'zh' ? '兑换礼包码' : 'REDEEM KEY'}
               </button>
             </div>
 
@@ -967,18 +1114,30 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            {/* Dedicated 3D Avatar Studio Menu Entry (Separate Module & /avatar-studio Route) */}
-            <button
-              className="game-button gold"
-              style={{ width: '100%', minHeight: 42 }}
-              onClick={openAvatarStudio}
-            >
-              <Sparkles size={18} />
-              <span>AVATAR STUDIO</span>
-              <small style={{ fontSize: '0.75rem', opacity: 0.85, fontWeight: 700 }}>
-                ({language === 'th' ? 'แต่งตัว 3D Chibi & ร้านค้าแฟชั่น' : '3D Chibi & Fashion'})
-              </small>
-            </button>
+            {/* Admin-Only Controls: Admin Panel & Avatar Studio */}
+            {profile.role === 'admin' && authToken && (
+              <div className="button-grid two">
+                <button
+                  className="game-button gold"
+                  style={{ minHeight: 42 }}
+                  onClick={() => {
+                    soundManager.playMenuClick();
+                    setShowAdminModal(true);
+                  }}
+                >
+                  <ShieldAlert size={18} />
+                  <span>ADMIN PANEL</span>
+                </button>
+                <button
+                  className="game-button gold"
+                  style={{ minHeight: 42 }}
+                  onClick={openAvatarStudio}
+                >
+                  <Sparkles size={18} />
+                  <span>AVATAR STUDIO</span>
+                </button>
+              </div>
+            )}
 
             <div className="quick-stats">
               <div>
@@ -1098,7 +1257,7 @@ export const App: React.FC = () => {
         <footer className="rgb-footer">
           <span>© 2026 IRIS BOMBER</span>
           <span>
-            POWERED BY <b>IRIS STUDIO</b>
+            พัฒนาโดย <b>กัมพล ด้วงเผือก (ทีมงาน Iris Thailand)</b>
           </span>
           <span className="footer-status">
             <i className="live-dot" /> ALL SYSTEMS NORMAL
@@ -1118,6 +1277,132 @@ export const App: React.FC = () => {
           profile={profile}
           onInspectPlayer={(p) => setInspectedPlayer(p)}
           onClose={() => setShowChatModal(false)}
+        />
+      )}
+
+      {showQuickPlayModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 105 }}
+          onClick={() => setShowQuickPlayModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 26, maxWidth: 420, width: '100%', textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ fontSize: '1.35rem', color: '#fde047', margin: 0 }}>
+                {language === 'th' ? 'เลือกจำนวนผู้เล่น (เล่นทันที)' : language === 'zh' ? '选择人数 (快速开始)' : 'Quick Play Mode'}
+              </h3>
+              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowQuickPlayModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <button
+                className="game-button primary"
+                style={{ width: '100%', padding: '14px 18px' }}
+                onClick={() => launchQuickPlayMatch(4)}
+              >
+                <Users size={20} />{' '}
+                <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : language === 'zh' ? '4人混战模式' : '4 Players Battle'}</span>
+              </button>
+              <button
+                className="game-button cyan"
+                style={{ width: '100%', padding: '14px 18px' }}
+                onClick={() => launchQuickPlayMatch(8)}
+              >
+                <Users size={20} />{' '}
+                <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : language === 'zh' ? '8人混战模式' : '8 Players Battle'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRedeemModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 105 }}
+          onClick={() => setShowRedeemModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 24, maxWidth: 400, width: '100%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: '1.25rem', color: '#fde047', margin: 0 }}>
+                <Gift size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                {language === 'th' ? 'กรอกคีย์รับรางวัล' : 'Redeem Reward Key'}
+              </h3>
+              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowRedeemModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!authToken) {
+                  setRedeemStatus({ text: 'กรุณาเข้าสู่ระบบก่อนใช้คีย์รางวัล', ok: false });
+                  return;
+                }
+                const res = await fetch('/api/keys/redeem', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${authToken}`,
+                  },
+                  body: JSON.stringify({ code: redeemCode }),
+                });
+                const data = (await res.json().catch(() => ({}))) as {
+                  ok?: boolean;
+                  rewardCoins?: number;
+                  goldCoins?: number;
+                  error?: string;
+                };
+                if (res.ok && data.ok) {
+                  soundManager.playVictory();
+                  const w = wardrobeService.load(profile.id);
+                  wardrobeService.save({ ...w, demoCoins: data.goldCoins ?? w.demoCoins });
+                  setWalletTick((v) => v + 1);
+                  setRedeemCode('');
+                  setRedeemStatus({
+                    text: `รับรางวัล +${data.rewardCoins?.toLocaleString()} เหรียญทองสำเร็จ!`,
+                    ok: true,
+                  });
+                } else {
+                  setRedeemStatus({ text: data.error || 'ไม่สามารถใช้คีย์ได้', ok: false });
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              <input
+                className="input"
+                placeholder="เช่น IRIS-XXXXXX"
+                value={redeemCode}
+                onChange={(e) => setRedeemCode(e.target.value)}
+              />
+              {redeemStatus && (
+                <div style={{ color: redeemStatus.ok ? '#86efac' : '#fca5a5', fontSize: '0.84rem', fontWeight: 700 }}>
+                  {redeemStatus.text}
+                </div>
+              )}
+              <button type="submit" className="btn btn-gold">
+                {language === 'th' ? 'ยืนยันรับของรางวัล' : 'Redeem'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAdminModal && profile.role === 'admin' && authToken && (
+        <AdminModal
+          authToken={authToken}
+          onOpenAvatarStudio={openAvatarStudio}
+          onWalletUpdated={() => setWalletTick((v) => v + 1)}
+          onClose={() => setShowAdminModal(false)}
         />
       )}
 

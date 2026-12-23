@@ -14,6 +14,7 @@ import { Server } from 'socket.io';
 import {
   CHARACTERS,
   DEFAULT_COSMETICS,
+  containsProfanity,
   getRankTier,
   type ChatChannel,
   type ChatMessage,
@@ -39,19 +40,57 @@ import {
 } from './multiplayer/RoomManager.js';
 
 const PORT = Number(process.env.PORT || 3001);
-const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
-const DB_PATH = process.env.DB_PATH || undefined;
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: CORS_ORIGIN,
+    origin: '*',
     methods: ['GET', 'POST'],
   },
 });
 
-const db = new SQLiteDatabase(DB_PATH);
+const db = new SQLiteDatabase();
 const roomManager = new RoomManager(io);
+
+// Bootstrap default Admin account if not present (username: admin)
+(function ensureBootstrapAdmin() {
+  const existingAdmin = db.findUserByUsername('admin');
+  if (!existingAdmin) {
+    const adminPass = process.env.IRIS_ADMIN_PASSWORD || 'irisadmin2026';
+    const { hash, salt } = hashPassword(adminPass);
+    db.createUser({
+      id: 'usr_admin_root',
+      username: 'admin',
+      passwordHash: hash,
+      passwordSalt: salt,
+      role: 'admin',
+      isBanned: false,
+      isProfilePublic: true,
+      selectedCharacterId: 'kael',
+      unlockedCharacters: CHARACTERS.map((c) => c.id),
+      purchasedCharacters: CHARACTERS.map((c) => c.id),
+      cosmetics: { ...DEFAULT_COSMETICS },
+      stats: { matchesPlayed: 0, wins: 0, kills: 0, blocksDestroyed: 0, powerUpsCollected: 0 },
+      createdAt: new Date().toISOString(),
+    });
+  } else if (existingAdmin.role !== 'admin') {
+    db.setUserRole(existingAdmin.id, 'admin');
+  }
+})();
+
+// Simple in-memory anti-cheat rate limiter (per IP/user)
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= maxRequests) return false;
+  bucket.count += 1;
+  return true;
+}
 
 // In-memory recent chat history for all 3 channels (World, Friends, Team)
 const chatHistory: Record<ChatChannel, ChatMessage[]> = {
@@ -103,13 +142,21 @@ const SEASON_CHAMPIONS: Omit<LeaderboardEntry, 'rank'>[] = [
 app.use(cors());
 app.use(express.json());
 
-/** Helper to read authenticated user from Authorization: Bearer <token> */
+/** Helper to read authenticated non-banned user from Authorization: Bearer <token> */
 function getAuthUser(req: express.Request) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   const userId = verifySessionToken(header.slice(7));
   if (!userId) return null;
-  return db.findUserById(userId);
+  const user = db.findUserById(userId);
+  if (!user || user.isBanned) return null;
+  return user;
+}
+
+function getAdminUser(req: express.Request) {
+  const user = getAuthUser(req);
+  if (!user || user.role !== 'admin') return null;
+  return user;
 }
 
 // Helper to list real IPv4 LAN addresses for playing with friends on the same Wi-Fi/LAN
@@ -189,6 +236,8 @@ app.post('/api/auth/register', (req, res) => {
     username: cleanUser,
     passwordHash: hash,
     passwordSalt: salt,
+    role: 'player' as const,
+    isBanned: false,
     isProfilePublic: true,
     selectedCharacterId: 'iris',
     unlockedCharacters: [],
@@ -211,10 +260,18 @@ app.post('/api/auth/register', (req, res) => {
 
 // Login to existing account
 app.post('/api/auth/login', (req, res) => {
+  if (!checkRateLimit(`login:${req.ip}`, 20, 60_000)) {
+    res.status(429).json({ error: 'Too many login attempts. Please wait a moment.' });
+    return;
+  }
   const { username = '', password = '' } = req.body ?? {};
   const record = db.findUserByUsername(String(username).trim());
   if (!record || !verifyPassword(String(password), record.passwordSalt, record.passwordHash)) {
     res.status(401).json({ error: 'Invalid username or password.' });
+    return;
+  }
+  if (record.isBanned) {
+    res.status(403).json({ error: 'บัญชีนี้ถูกแบนโดยแอดมิน (Account Banned)' });
     return;
   }
 
@@ -307,23 +364,31 @@ app.post('/api/characters/purchase', (req, res) => {
   });
 });
 
-// Record completed match stats
+// Record completed match stats (Anti-cheat capped & rate-limited)
 app.post('/api/profile/stats', (req, res) => {
   const user = getAuthUser(req);
   if (!user) {
     res.status(401).json({ error: 'Not authenticated.' });
     return;
   }
+  if (!checkRateLimit(`stats:${user.id}`, 8, 60_000)) {
+    res.status(429).json({ error: 'Match stats rate limit exceeded.' });
+    return;
+  }
   const { won = false, kills = 0, blocksDestroyed = 0, powerUpsCollected = 0, rankPointsDelta } = req.body ?? {};
-  const cleanKills = Math.max(0, Number(kills) || 0);
-  const cleanBlocks = Math.max(0, Number(blocksDestroyed) || 0);
-  const cleanPowerUps = Math.max(0, Number(powerUpsCollected) || 0);
+  const cleanKills = Math.min(20, Math.max(0, Math.floor(Number(kills) || 0)));
+  const cleanBlocks = Math.min(150, Math.max(0, Math.floor(Number(blocksDestroyed) || 0)));
+  const cleanPowerUps = Math.min(40, Math.max(0, Math.floor(Number(powerUpsCollected) || 0)));
+  const safeRpDelta =
+    typeof rankPointsDelta === 'number'
+      ? Math.max(-30, Math.min(50, Math.round(rankPointsDelta)))
+      : undefined;
   const updated = db.recordMatchStats(user.id, {
     won: Boolean(won),
     kills: cleanKills,
     blocksDestroyed: cleanBlocks,
     powerUpsCollected: cleanPowerUps,
-    rankPointsDelta: typeof rankPointsDelta === 'number' ? rankPointsDelta : undefined,
+    rankPointsDelta: safeRpDelta,
   });
   if (!updated) {
     res.status(404).json({ error: 'Profile not found.' });
@@ -511,6 +576,170 @@ app.post('/api/avatar-studio/refill-demo', (req, res) => {
   res.json({ avatarProfile: updated });
 });
 
+// ==================== ADMIN PANEL & REWARD KEY ENDPOINTS ====================
+app.get('/api/admin/users', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  const users = db.listAllUsers().map((u) => ({
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    isBanned: u.isBanned,
+    goldCoins: u.goldCoins,
+    wins: u.stats.wins,
+    matchesPlayed: u.stats.matchesPlayed,
+    rankPoints: u.stats.rankPoints ?? 1000,
+    createdAt: u.createdAt,
+  }));
+  res.json({ users });
+});
+
+app.post('/api/admin/users/:id/role', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  const targetId = String(req.params.id);
+  const nextRole = req.body?.role === 'admin' ? 'admin' : 'player';
+  if (targetId === 'usr_admin_root' && nextRole !== 'admin') {
+    res.status(400).json({ error: 'Cannot remove root admin role.' });
+    return;
+  }
+  const updated = db.setUserRole(targetId, nextRole);
+  if (!updated) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  res.json({ ok: true, role: updated.role });
+});
+
+app.post('/api/admin/users/:id/ban', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  const targetId = String(req.params.id);
+  if (targetId === admin.id || targetId === 'usr_admin_root') {
+    res.status(400).json({ error: 'Cannot ban yourself or root admin.' });
+    return;
+  }
+  const isBanned = Boolean(req.body?.isBanned);
+  const updated = db.setUserBanned(targetId, isBanned);
+  if (!updated) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  res.json({ ok: true, isBanned: updated.isBanned });
+});
+
+app.post('/api/admin/users/:id/coins', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  const targetId = String(req.params.id);
+  const target = db.findUserById(targetId);
+  if (!target) {
+    res.status(404).json({ error: 'User not found.' });
+    return;
+  }
+  const amount = Math.max(1, Math.min(100_000, Math.floor(Number(req.body?.amount) || 0)));
+  const studio = getOrCreateServerAvatarStudio(targetId);
+  const updatedStudio = db.upsertAvatarStudioProfile({
+    ...studio,
+    demoCoins: Math.min(999_999, studio.demoCoins + amount),
+  });
+  res.json({ ok: true, goldCoins: updatedStudio.demoCoins });
+});
+
+app.get('/api/admin/keys', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  res.json({ keys: db.listRewardKeys() });
+});
+
+app.post('/api/admin/keys', (req, res) => {
+  const admin = getAdminUser(req);
+  if (!admin) {
+    res.status(403).json({ error: 'Admin access required.' });
+    return;
+  }
+  const rewardCoins = Math.max(10, Math.min(100_000, Math.floor(Number(req.body?.rewardCoins) || 100)));
+  const maxUses = Math.max(1, Math.min(1000, Math.floor(Number(req.body?.maxUses) || 1)));
+  const rawCode = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const code =
+    rawCode.length >= 4
+      ? rawCode.slice(0, 24)
+      : `IRIS-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  if (db.getRewardKey(code)) {
+    res.status(409).json({ error: 'คีย์นี้มีอยู่ในระบบแล้ว' });
+    return;
+  }
+  const created = db.createRewardKey({
+    code,
+    rewardCoins,
+    maxUses,
+    usedCount: 0,
+    usedByUserIds: [],
+    createdBy: admin.username,
+    createdAt: new Date().toISOString(),
+  });
+  res.status(201).json({ key: created });
+});
+
+// Player Reward Key Redemption
+app.post('/api/keys/redeem', (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'กรุณาเข้าสู่ระบบก่อนใช้คีย์รางวัล' });
+    return;
+  }
+  if (!checkRateLimit(`redeem:${user.id}`, 10, 60_000)) {
+    res.status(429).json({ error: 'ลองใช้คีย์บ่อยเกินไป กรุณารอสักครู่' });
+    return;
+  }
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  if (!code) {
+    res.status(400).json({ error: 'กรุณากรอกรหัสคีย์รางวัล' });
+    return;
+  }
+  const key = db.getRewardKey(code);
+  if (!key) {
+    res.status(404).json({ error: 'ไม่พบรหัสคีย์รางวัลนี้' });
+    return;
+  }
+  if (key.usedCount >= key.maxUses) {
+    res.status(400).json({ error: 'คีย์รางวัลนี้ถูกใช้งานครบจำนวนแล้ว' });
+    return;
+  }
+  if (key.usedByUserIds.includes(user.id)) {
+    res.status(409).json({ error: 'คุณได้ใช้คีย์รางวัลนี้ไปแล้ว' });
+    return;
+  }
+
+  db.markRewardKeyUsed(key.code, user.id);
+  const studio = getOrCreateServerAvatarStudio(user.id);
+  const updatedStudio = db.upsertAvatarStudioProfile({
+    ...studio,
+    demoCoins: Math.min(999_999, studio.demoCoins + key.rewardCoins),
+  });
+  res.json({
+    ok: true,
+    rewardCoins: key.rewardCoins,
+    goldCoins: updatedStudio.demoCoins,
+  });
+});
+
 // Socket.IO Multiplayer & Real-Time Chat Events
 const broadcastOnlineCount = () => {
   io.emit('server:online_count', io.engine.clientsCount);
@@ -543,6 +772,10 @@ io.on('connection', (socket) => {
       const channel: ChatChannel =
         payload?.channel === 'friends' || payload?.channel === 'team' ? payload.channel : 'world';
       if (!text) return;
+      if (containsProfanity(text)) {
+        socket.emit('chat:error', 'ข้อความมีคำหยาบคายหรือคำต้องห้าม ไม่สามารถส่งได้');
+        return;
+      }
 
       const msg: ChatMessage = {
         id: `msg_${crypto.randomUUID().slice(0, 8)}`,
