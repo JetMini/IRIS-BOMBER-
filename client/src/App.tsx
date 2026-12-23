@@ -170,8 +170,8 @@ export const App: React.FC = () => {
     setHeroFrame(next);
     saveHeroFrame(next);
   };
-  const [authToken, setAuthToken] = useState<string | null>(() => getSavedToken());
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(true);
 
   // Local match state
   const [localMatch, setLocalMatch] = useState<{
