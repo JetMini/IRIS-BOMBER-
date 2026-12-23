@@ -5,6 +5,11 @@
  * swapping to PostgreSQL (`pg`) later requires only a new adapter class.
  */
 import { DatabaseSync } from 'node:sqlite';
+import {
+  initPostgresAndLoadIntoSqlite,
+  syncStudioRowToPostgres,
+  syncUserRowToPostgres,
+} from './pgSync.js';
 import path from 'node:path';
 import {
   CHARACTERS,
@@ -97,6 +102,10 @@ export class SQLiteDatabase implements IDatabase {
   constructor(dbPath = path.resolve(process.cwd(), 'iris_bomber.db')) {
     this.db = new DatabaseSync(dbPath);
     this.initSchema();
+  }
+
+  public async initPostgres(): Promise<void> {
+    await initPostgresAndLoadIntoSqlite(this.db);
   }
 
   private initSchema(): void {
@@ -230,6 +239,7 @@ export class SQLiteDatabase implements IDatabase {
 
   public updateUserEmail(userId: string, email: string): StoredUserRecord | null {
     this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email.trim().toLowerCase(), userId);
+    syncUserRowToPostgres(this.db, userId);
     return this.findUserById(userId);
   }
 
@@ -267,6 +277,7 @@ export class SQLiteDatabase implements IDatabase {
       updatedAt: new Date().toISOString(),
     });
 
+    syncUserRowToPostgres(this.db, userId);
     return { ok: true, goldCoins: nextCoins, claimedEvents: claimed };
   }
 
@@ -299,6 +310,7 @@ export class SQLiteDatabase implements IDatabase {
     if (record.email) {
       this.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(record.email.trim().toLowerCase(), record.id);
     }
+    syncUserRowToPostgres(this.db, record.id);
   }
 
   public updateUserProfile(
@@ -445,6 +457,7 @@ export class SQLiteDatabase implements IDatabase {
       JSON.stringify(record.savedOutfits),
       now
     );
+    syncStudioRowToPostgres(this.db, record.userId);
     return this.getAvatarStudioProfile(record.userId) ?? { ...record, updatedAt: now };
   }
 

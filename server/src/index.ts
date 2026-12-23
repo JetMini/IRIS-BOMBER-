@@ -1072,6 +1072,7 @@ if (clientDistPath) {
   });
 }
 
+await db.initPostgres().catch((err) => console.error('[Neon PG] init failed:', err));
 server.listen(PORT, '0.0.0.0', () => {
   const ips = getLanAddresses();
   const joinPort = clientDistPath ? PORT : 5173;
