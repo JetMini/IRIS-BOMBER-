@@ -1,0 +1,93 @@
+/* ==========================================================================
+   IRIS BOMBER — Optional Theme 2: Bright Arcade Sky & Gold (theme-bright)
+   Toggleable in Settings; removing body.theme-bright restores Dark Cyber 100%.
+   ========================================================================== */
+
+body.theme-bright {
+  background:
+    radial-gradient(circle at 20% 12%, rgba(125, 211, 252, 0.36) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(253, 224, 71, 0.24) 0%, transparent 46%),
+    linear-gradient(180deg, rgba(22, 54, 130, 0.56) 0%, rgba(16, 36, 94, 0.72) 100%),
+    url('/assets/branding/cover.png') center center / cover no-repeat fixed;
+}
+
+body.theme-bright .rgb-lobby-root {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(125, 211, 252, 0.42) 0%, rgba(37, 99, 235, 0.48) 42%, rgba(18, 38, 98, 0.74) 100%),
+    url('/assets/branding/cover.png') center center / cover no-repeat fixed;
+}
+
+/* Brighter royal sky-blue glass panels with subtle diagonal decorative pattern */
+body.theme-bright .panel {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 10px,
+      transparent 10px,
+      transparent 22px
+    ),
+    linear-gradient(155deg, rgba(38, 76, 168, 0.88) 0%, rgba(22, 46, 114, 0.92) 100%);
+  box-shadow:
+    0 20px 54px rgba(10, 22, 66, 0.52),
+    0 0 38px rgba(56, 189, 248, 0.36),
+    inset 0 2px 0 rgba(255, 255, 255, 0.36);
+}
+
+body.theme-bright .card {
+  background: linear-gradient(160deg, rgba(54, 96, 198, 0.84) 0%, rgba(30, 58, 138, 0.9) 100%);
+  border-color: rgba(186, 230, 253, 0.48);
+}
+
+body.theme-bright .character-card::before {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 8px,
+      transparent 8px,
+      transparent 18px
+    ),
+    radial-gradient(ellipse at 50% 58%, rgba(125, 211, 252, 0.46) 0%, rgba(30, 64, 158, 0.93) 56%, rgba(18, 38, 102, 0.96) 100%);
+}
+
+body.theme-bright .menu-area::before {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 10px,
+      transparent 10px,
+      transparent 22px
+    ),
+    radial-gradient(ellipse at 50% 0%, rgba(254, 240, 138, 0.24) 0%, transparent 46%),
+    linear-gradient(145deg, rgba(40, 82, 178, 0.92) 0%, rgba(24, 52, 130, 0.95) 65%, rgba(46, 62, 156, 0.92) 100%);
+}
+
+body.theme-bright .rgb-leaderboard.glass-frame::before {
+  background: linear-gradient(135deg, rgba(36, 74, 166, 0.93), rgba(22, 48, 120, 0.96) 55%, rgba(44, 64, 154, 0.93));
+}
+
+body.theme-bright .rank-card {
+  background: linear-gradient(135deg, rgba(56, 102, 206, 0.92), rgba(28, 56, 134, 0.95));
+  border-color: rgba(186, 230, 253, 0.62);
+}
+
+body.theme-bright .player-chip,
+body.theme-bright .currency,
+body.theme-bright .nav-pill,
+body.theme-bright .icon-btn {
+  background: linear-gradient(180deg, rgba(46, 94, 198, 0.92) 0%, rgba(24, 52, 132, 0.95) 100%);
+  border-color: rgba(186, 230, 253, 0.78);
+}
+
+body.theme-bright .quick-stats > div {
+  background: rgba(30, 64, 152, 0.78);
+  border-color: rgba(186, 230, 253, 0.55);
+}
+
+body.theme-bright .game-button.dark,
+body.theme-bright .game-button.outline {
+  background: linear-gradient(180deg, #4b74d6 0%, #27469c 100%);
+  border-color: #bae6fd;
+}

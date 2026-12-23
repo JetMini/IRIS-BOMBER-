@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: iris-bomber
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.13.0
+      - key: IRIS_BOMBER_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: "*"

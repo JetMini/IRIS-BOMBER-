@@ -1,0 +1,1137 @@
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import {
+  ALL_MAP_IDS,
+  CHARACTERS,
+  DEFAULT_COSMETICS,
+  getCharacterById,
+  getRankTier,
+  type CosmeticLoadout,
+  type GameState,
+  type LeaderboardEntry,
+  type MatchConfig,
+  type MatchParticipantConfig,
+  type MatchResult,
+  type RoomInfo,
+  type UserProfile,
+} from '@iris-bomber/shared';
+import {
+  Globe,
+  KeyRound,
+  LogIn,
+  Package,
+  Palette,
+  Play,
+  PlusCircle,
+  Settings,
+  Sparkles,
+  Trophy,
+  User,
+  Users,
+} from 'lucide-react';
+import { soundManager } from './audio/SoundManager';
+import { fetchOnlineAvatarProfile } from './avatar-studio/services/onlineAvatarSync';
+import { grantDemoTestingCoins } from './avatar-studio/services/shopService';
+import { wardrobeService } from './avatar-studio/services/wardrobeService';
+import { AuthModal } from './components/AuthModal';
+import { CharacterSelect } from './components/CharacterSelect';
+import { ChatModal } from './components/ChatModal';
+import { CustomizeView } from './components/CustomizeView';
+import { GameView } from './components/GameView';
+import { ItemDropsView } from './components/ItemDropsView';
+import { MultiplayerView } from './components/MultiplayerView';
+import {
+  PlayerProfileModal,
+  type InspectablePlayerProfile,
+} from './components/PlayerProfileModal';
+import { ProfileView } from './components/ProfileView';
+import { RankedView } from './components/RankedView';
+import { SettingsView } from './components/SettingsView';
+import { SinglePlayerSetup } from './components/SinglePlayerSetup';
+import { CharacterPreviewCanvas } from './game/CharacterPreviewCanvas';
+import { HeroFramedPreview } from './game/HeroFramedPreview';
+import {
+  getLocalPlayerEquippedForCharacter,
+  notifyBakedAvatarsUpdated,
+  setActiveAvatarLocalPlayerId,
+} from './game/avatarSpriteRegistry';
+import { useLanguage } from './i18n/LanguageContext';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
+import {
+  getSavedHeroFrame,
+  saveHeroFrame,
+  type HeroFrameId,
+} from './services/heroFrameSettings';
+import {
+  clearSavedToken,
+  fetchAccountProfile,
+  fetchLeaderboard,
+  getSavedToken,
+  loadGuestProfile,
+  purchaseAccountCharacter,
+  recordAccountMatchStats,
+  saveAccountProfile,
+  saveGuestProfile,
+} from './services/api';
+import { multiplayerService } from './services/multiplayer';
+
+const LazyAvatarStudioPage = lazy(() =>
+  import('./avatar-studio/pages/AvatarStudioPage').then((m) => ({
+    default: m.AvatarStudioPage,
+  }))
+);
+
+type Screen =
+  | 'menu'
+  | 'avatar_studio'
+  | 'single_player'
+  | 'ranked'
+  | 'items'
+  | 'multiplayer_browse'
+  | 'multiplayer_create'
+  | 'multiplayer_join'
+  | 'character'
+  | 'customize'
+  | 'profile'
+  | 'settings'
+  | 'game_local'
+  | 'game_online';
+
+export const App: React.FC = () => {
+  const { language, t } = useLanguage();
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/avatar-studio') {
+      return 'avatar_studio';
+    }
+    return 'menu';
+  });
+
+  const openAvatarStudio = useCallback(() => {
+    soundManager.playMenuClick();
+    if (typeof window !== 'undefined' && window.location.pathname !== '/avatar-studio') {
+      window.history.pushState({}, '', '/avatar-studio');
+    }
+    setScreen('avatar_studio');
+  }, []);
+
+  const closeAvatarStudio = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/avatar-studio') {
+      window.history.pushState({}, '', '/');
+    }
+    notifyBakedAvatarsUpdated();
+    setWalletTick((v) => v + 1);
+    setScreen('menu');
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (window.location.pathname === '/avatar-studio') {
+        setScreen('avatar_studio');
+      } else {
+        setScreen((curr) => (curr === 'avatar_studio' ? 'menu' : curr));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  const [heroFrame, setHeroFrame] = useState<HeroFrameId>(() => getSavedHeroFrame());
+  const [profile, setProfile] = useState<UserProfile>(() => loadGuestProfile());
+  useEffect(() => {
+    setActiveAvatarLocalPlayerId(profile.id);
+    if (!CHARACTERS.some((c) => c.id === profile.selectedCharacterId)) {
+      const fallbackCharId = CHARACTERS[0].id;
+      const normalized = { ...profile, selectedCharacterId: fallbackCharId };
+      setProfile(normalized);
+      if (profile.isGuest) {
+        saveGuestProfile(normalized);
+      }
+    }
+  }, [profile]);
+  const [topFive, setTopFive] = useState<LeaderboardEntry[]>([]);
+  const [onlineCount, setOnlineCount] = useState<number>(1);
+  const [showChatModal, setShowChatModal] = useState(false);
+  const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayerProfile | null>(null);
+  const [walletTick, setWalletTick] = useState(0);
+  const [characterNotice, setCharacterNotice] = useState<string | null>(null);
+
+  const handleHeroFrameChange = (next: HeroFrameId) => {
+    setHeroFrame(next);
+    saveHeroFrame(next);
+  };
+  const [authToken, setAuthToken] = useState<string | null>(() => getSavedToken());
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Local match state
+  const [localMatch, setLocalMatch] = useState<{
+    config: MatchConfig;
+    participants: MatchParticipantConfig[];
+    localPlayerId: string;
+  } | null>(null);
+
+  // Online multiplayer state
+  const [currentRoom, setCurrentRoom] = useState<RoomInfo | null>(null);
+  const [onlineState, setOnlineState] = useState<GameState | null>(null);
+
+  // Restore logged-in account on initial load & fetch Top 5 leaderboard
+  useEffect(() => {
+    fetchLeaderboard()
+      .then((list) => setTopFive(list))
+      .catch(() => {});
+  }, [screen]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    fetchAccountProfile(authToken)
+      .then((acc) => {
+        setProfile(acc);
+        return fetchOnlineAvatarProfile();
+      })
+      .then(() => setWalletTick((v) => v + 1))
+      .catch(() => {
+        clearSavedToken();
+        setAuthToken(null);
+      });
+  }, [authToken]);
+
+  // Listen for real-time online player count from server
+  useEffect(() => {
+    const offCount = multiplayerService.onOnlineCount((count) => {
+      setOnlineCount(Math.max(1, count));
+    });
+    multiplayerService.requestOnlineCount();
+    return () => {
+      offCount();
+    };
+  }, []);
+
+  // Listen for online match start & live state snapshots
+  useEffect(() => {
+    const offStart = multiplayerService.onGameStarted((initialState) => {
+      setOnlineState(initialState);
+      setScreen('game_online');
+    });
+    const offState = multiplayerService.onGameState((snapshot) => {
+      setOnlineState(snapshot);
+    });
+    return () => {
+      offStart();
+      offState();
+    };
+  }, []);
+
+  const persistProfileUpdates = async (updates: {
+    selectedCharacterId?: string;
+    cosmetics?: CosmeticLoadout;
+    isProfilePublic?: boolean;
+  }) => {
+    const next: UserProfile = {
+      ...profile,
+      selectedCharacterId: updates.selectedCharacterId ?? profile.selectedCharacterId,
+      cosmetics: updates.cosmetics ?? profile.cosmetics,
+      isProfilePublic:
+        typeof updates.isProfilePublic === 'boolean'
+          ? updates.isProfilePublic
+          : profile.isProfilePublic,
+    };
+    setProfile(next);
+
+    if (profile.isGuest || !authToken) {
+      saveGuestProfile(next);
+    } else {
+      try {
+        const saved = await saveAccountProfile(authToken, updates);
+        setProfile(saved);
+      } catch {
+        // Keep optimistic UI state
+      }
+    }
+  };
+
+  const handleMatchFinished = useCallback(
+    async (result: MatchResult, localPlayerId: string) => {
+      const me = result.rankings.find((r) => r.playerId === localPlayerId);
+      if (!me) return;
+
+      const won =
+        !result.isDraw &&
+        (result.winningTeam !== 'none'
+          ? me.team === result.winningTeam
+          : result.winnerId === localPlayerId);
+
+      const rpDelta = won ? 35 : -10;
+      const earnedCoins =
+        (won ? 200 : 60) + me.kills * 40 + me.blocksDestroyed * 5 + me.powerUpsCollected * 10;
+
+      // Credit earned match coins directly into the local 3D Avatar Studio wallet (and server DB when logged in)
+      const currentAvatarWallet = wardrobeService.load(profile.id);
+      grantDemoTestingCoins(currentAvatarWallet, earnedCoins);
+      setWalletTick((v) => v + 1);
+
+      if (profile.isGuest || !authToken) {
+        const currentRp = profile.stats.rankPoints ?? 1000;
+        const updated: UserProfile = {
+          ...profile,
+          stats: {
+            matchesPlayed: profile.stats.matchesPlayed + 1,
+            wins: profile.stats.wins + (won ? 1 : 0),
+            kills: profile.stats.kills + me.kills,
+            blocksDestroyed: profile.stats.blocksDestroyed + me.blocksDestroyed,
+            powerUpsCollected: profile.stats.powerUpsCollected + me.powerUpsCollected,
+            rankPoints: Math.max(0, currentRp + rpDelta),
+          },
+        };
+        setProfile(updated);
+        saveGuestProfile(updated);
+      } else {
+        try {
+          const updated = await recordAccountMatchStats(authToken, {
+            won,
+            kills: me.kills,
+            blocksDestroyed: me.blocksDestroyed,
+            powerUpsCollected: me.powerUpsCollected,
+            rankPointsDelta: rpDelta,
+          });
+          setProfile(updated);
+        } catch {
+          // ignore network hiccup
+        }
+      }
+    },
+    [profile, authToken]
+  );
+
+  const handlePurchaseCharacter = async (
+    characterId: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const charDef = CHARACTERS.find((c) => c.id === characterId);
+    if (!charDef) {
+      return { ok: false, error: 'ไม่พบตัวละครนี้ในระบบ' };
+    }
+    const owned = profile.purchasedCharacters ?? [];
+    if (owned.includes(charDef.id)) {
+      return { ok: false, error: 'คุณเป็นเจ้าของตัวละครนี้อยู่แล้ว' };
+    }
+
+    if (!profile.isGuest && authToken) {
+      try {
+        const res = await purchaseAccountCharacter(authToken, charDef.id);
+        const wallet = wardrobeService.load(profile.id);
+        wardrobeService.save({ ...wallet, demoCoins: res.goldCoins });
+        setProfile(res.profile);
+        setCharacterNotice(null);
+        setWalletTick((v) => v + 1);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'ไม่สามารถซื้อตัวละครได้',
+        };
+      }
+    }
+
+    // Guest Mode local Gold Coin purchase
+    const wallet = wardrobeService.load(profile.id);
+    if (wallet.demoCoins < charDef.priceGold) {
+      return {
+        ok: false,
+        error: `เหรียญทองไม่เพียงพอ (ต้องการ ${charDef.priceGold} เหรียญทอง)`,
+      };
+    }
+    wardrobeService.save({
+      ...wallet,
+      demoCoins: wallet.demoCoins - charDef.priceGold,
+    });
+    const nextPurchased = Array.from(new Set([...owned, charDef.id]));
+    const updated: UserProfile = {
+      ...profile,
+      selectedCharacterId: charDef.id,
+      purchasedCharacters: nextPurchased,
+      unlockedCharacters: nextPurchased,
+    };
+    setProfile(updated);
+    saveGuestProfile(updated);
+    setCharacterNotice(null);
+    setWalletTick((v) => v + 1);
+    return { ok: true };
+  };
+
+  const requireOwnedCharacter = (onAllowed: () => void) => {
+    const owned = profile.purchasedCharacters ?? [];
+    if (!owned.includes(profile.selectedCharacterId)) {
+      if (owned.length > 0) {
+        persistProfileUpdates({ selectedCharacterId: owned[0] });
+        onAllowed();
+        return;
+      }
+      soundManager.playMenuClick();
+      setCharacterNotice(
+        language === 'th'
+          ? '🪙 กรุณาเลือกซื้อตัวละครก่อนลงสนาม! (ตัวละครพื้นฐาน 50 เหรียญทอง • ตัวละคร 3D 100 เหรียญทอง)'
+          : language === 'zh'
+          ? '🪙 请先购买一名出战角色！(基础角色 50 金币 • 3D 角色 100 金币)'
+          : '🪙 Please purchase a character first! (Basic: 50 Gold • 3D: 100 Gold)'
+      );
+      setScreen('character');
+      return;
+    }
+    onAllowed();
+  };
+
+  const handleQuickPlay = () => {
+    const owned = profile.purchasedCharacters ?? [];
+    if (!owned.includes(profile.selectedCharacterId)) {
+      requireOwnedCharacter(() => {});
+      return;
+    }
+    soundManager.playMenuClick();
+    const randomMap = ALL_MAP_IDS[Math.floor(Math.random() * ALL_MAP_IDS.length)];
+    const otherChars = CHARACTERS.filter((c) => c.id !== profile.selectedCharacterId);
+
+    const participants: MatchParticipantConfig[] = [
+      {
+        id: profile.id,
+        name: profile.username,
+        characterId: profile.selectedCharacterId,
+        team: 'none',
+        isBot: false,
+        cosmetics: { ...profile.cosmetics },
+        avatarEquipped: getLocalPlayerEquippedForCharacter(
+          profile.id,
+          profile.selectedCharacterId
+        ),
+      },
+      ...otherChars.slice(0, 3).map((c, idx) => ({
+        id: `bot_${idx + 1}`,
+        name: `${c.name} AI`,
+        characterId: c.id,
+        team: 'none' as const,
+        isBot: true,
+        aiDifficulty: 'normal' as const,
+        cosmetics: { ...DEFAULT_COSMETICS },
+      })),
+    ];
+
+    setLocalMatch({
+      config: {
+        mode: 'ffa_4',
+        mapId: randomMap,
+        maxPlayers: 4,
+        botCount: 3,
+        aiDifficulty: 'normal',
+        friendlyFire: false,
+        enableHearts: true,
+        matchDurationSeconds: 180,
+      },
+      participants,
+      localPlayerId: profile.id,
+    });
+    setScreen('game_local');
+  };
+
+  const handleLogout = () => {
+    soundManager.playMenuClick();
+    clearSavedToken();
+    setAuthToken(null);
+    setProfile(loadGuestProfile());
+  };
+
+  // Route screens
+  if (screen === 'game_local' && localMatch) {
+    return (
+      <GameView
+        localMatch={localMatch}
+        onMatchFinished={handleMatchFinished}
+        onExit={() => setScreen('menu')}
+      />
+    );
+  }
+
+  if (screen === 'game_online' && onlineState) {
+    return (
+      <GameView
+        onlineState={onlineState}
+        onlineLocalPlayerId={multiplayerService.getSocketId()}
+        onOnlineInput={(input) => multiplayerService.sendInput(input)}
+        onOnlineRematch={() => {
+          if (currentRoom?.hostId === multiplayerService.getSocketId()) {
+            multiplayerService.startMatch();
+          } else {
+            setScreen('multiplayer_browse');
+          }
+        }}
+        onMatchFinished={handleMatchFinished}
+        onExit={() => setScreen('multiplayer_browse')}
+      />
+    );
+  }
+
+  if (screen === 'single_player') {
+    return (
+      <SinglePlayerSetup
+        profile={profile}
+        onBack={() => setScreen('menu')}
+        onStartMatch={(config, participants) => {
+          setLocalMatch({ config, participants, localPlayerId: profile.id });
+          setScreen('game_local');
+        }}
+        onCreateOnlineRoom={() => setScreen('multiplayer_create')}
+      />
+    );
+  }
+
+  if (screen === 'ranked') {
+    return (
+      <RankedView
+        profile={profile}
+        onBack={() => setScreen('menu')}
+        onStartRankedMatch={(config, participants) => {
+          setLocalMatch({ config, participants, localPlayerId: profile.id });
+          setScreen('game_local');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'items') {
+    return <ItemDropsView onBack={() => setScreen('menu')} />;
+  }
+
+  if (
+    screen === 'multiplayer_browse' ||
+    screen === 'multiplayer_create' ||
+    screen === 'multiplayer_join'
+  ) {
+    return (
+      <MultiplayerView
+        profile={profile}
+        initialTab={
+          screen === 'multiplayer_create'
+            ? 'create'
+            : screen === 'multiplayer_join'
+            ? 'join'
+            : 'browse'
+        }
+        currentRoom={currentRoom}
+        onRoomChange={setCurrentRoom}
+        onBack={() => {
+          if (currentRoom) {
+            multiplayerService.leaveRoom();
+            setCurrentRoom(null);
+          }
+          setScreen('menu');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'character') {
+    const liveGold = wardrobeService.load(profile.id).demoCoins;
+    void walletTick;
+    return (
+      <CharacterSelect
+        profile={profile}
+        goldCoins={liveGold}
+        heroFrame={heroFrame}
+        noticeMessage={characterNotice}
+        onChangeHeroFrame={handleHeroFrameChange}
+        onSelectCharacter={(characterId) => {
+          if ((profile.purchasedCharacters ?? []).includes(characterId)) {
+            setCharacterNotice(null);
+            persistProfileUpdates({ selectedCharacterId: characterId });
+          }
+        }}
+        onPurchaseCharacter={handlePurchaseCharacter}
+        onOpenAvatarStudio={openAvatarStudio}
+        onBack={() => {
+          setCharacterNotice(null);
+          setScreen('menu');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'customize') {
+    return (
+      <CustomizeView
+        profile={profile}
+        onSaveCosmetics={(cosmetics) => persistProfileUpdates({ cosmetics })}
+        onBack={() => setScreen('menu')}
+      />
+    );
+  }
+
+  if (screen === 'profile') {
+    return (
+      <ProfileView
+        profile={profile}
+        heroFrame={heroFrame}
+        onToggleProfilePublic={(isPublic) => persistProfileUpdates({ isProfilePublic: isPublic })}
+        onOpenAuth={() => setShowAuthModal(true)}
+        onLogout={handleLogout}
+        onBack={() => setScreen('menu')}
+      />
+    );
+  }
+
+  if (screen === 'settings') {
+    return <SettingsView onBack={() => setScreen('menu')} />;
+  }
+
+  if (screen === 'avatar_studio') {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: '100vh',
+              display: 'grid',
+              placeItems: 'center',
+              background: '#060a1f',
+              color: '#fde047',
+              fontFamily: 'Kanit, Nunito, sans-serif',
+              fontSize: '1.2rem',
+              fontWeight: 800,
+            }}
+          >
+            ✦ กำลังเปิด 3D AVATAR STUDIO...
+          </div>
+        }
+      >
+        <LazyAvatarStudioPage
+          playerId={profile.id}
+          playerName={profile.username}
+          isGuest={profile.isGuest}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onBackToMainMenu={closeAvatarStudio}
+        />
+        {showAuthModal && (
+          <AuthModal
+            onClose={() => setShowAuthModal(false)}
+            onSuccess={(accProfile, token) => {
+              setProfile(accProfile);
+              setAuthToken(token);
+              setShowAuthModal(false);
+            }}
+            onContinueGuest={() => setShowAuthModal(false)}
+          />
+        )}
+      </Suspense>
+    );
+  }
+
+  const ownedCharacterIds = profile.purchasedCharacters ?? [];
+  const ownedCharacters = CHARACTERS.filter((c) => ownedCharacterIds.includes(c.id));
+  const isCurrentCharOwned = ownedCharacterIds.includes(profile.selectedCharacterId);
+  const activeChar = getCharacterById(profile.selectedCharacterId);
+  const cycleCharacter = (delta: number) => {
+    soundManager.playMenuClick();
+    if (ownedCharacters.length === 0) {
+      setCharacterNotice(
+        language === 'th'
+          ? '🪙 เลือกหมวดหมู่และซื้อตัวละครที่ต้องการเพื่อนำมาใช้สลับลงเล่นได้เลย!'
+          : '🪙 Choose a category and buy characters to switch between them!'
+      );
+      setScreen('character');
+      return;
+    }
+    const curIdx = Math.max(
+      0,
+      ownedCharacters.findIndex((c) => c.id === activeChar.id)
+    );
+    const nextIdx = (curIdx + delta + ownedCharacters.length) % ownedCharacters.length;
+    persistProfileUpdates({ selectedCharacterId: ownedCharacters[nextIdx].id });
+  };
+  const toggleFullscreen = () => {
+    soundManager.playMenuClick();
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+  const playerLevel = Math.max(1, 1 + Math.floor(profile.stats.matchesPlayed / 3));
+  void walletTick;
+  const playerCoins = wardrobeService.load(profile.id).demoCoins;
+  const playerGems = Math.floor((profile.stats.rankPoints ?? 1000) / 20);
+
+  // Premium RGB Lobby Main Menu (IRIS_BOMBER_UI_RGB integrated with full game engine)
+  return (
+    <div className="rgb-lobby-root">
+      <div className="ambient ambient-a" />
+      <div className="ambient ambient-b" />
+      <div className="stars" />
+
+      {/* RGB Topbar */}
+      <header className="rgb-topbar">
+        <div className="brand-mini">
+          <span className="brand-orb">✦</span>
+          <span>
+            IRIS <b>BOMBER</b>
+          </span>
+        </div>
+
+        <button
+          className="player-chip"
+          onClick={() => {
+            soundManager.playMenuClick();
+            setScreen('profile');
+          }}
+        >
+          <div className="avatar-small">
+            <CharacterPreviewCanvas
+              characterId={profile.selectedCharacterId}
+              cosmetics={profile.cosmetics}
+              size={40}
+              animateWalk={false}
+            />
+          </div>
+          <div>
+            <strong>{profile.username}</strong>
+            <small>
+              ✦ Lv.{playerLevel} • {profile.isGuest ? t.guest : t.account}
+            </small>
+          </div>
+        </button>
+
+        <div className="wallet">
+          <div className="currency" title="Coins">
+            <span className="coin">◉</span>
+            <b>{playerCoins.toLocaleString()}</b>
+          </div>
+          <div className="currency" title="Rank Gems">
+            <span className="gem">◆</span>
+            <b>{playerGems.toLocaleString()}</b>
+          </div>
+        </div>
+
+        <nav className="topnav">
+          <button className="nav-pill active" onClick={() => soundManager.playMenuClick()}>
+            🏠 <span>{language === 'th' ? 'หน้าหลัก' : language === 'zh' ? '主页' : 'Home'}</span>
+          </button>
+          <button
+            className="nav-pill"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setScreen('ranked');
+            }}
+          >
+            🏆 <span>{language === 'th' ? 'อันดับ' : language === 'zh' ? '排位' : 'Ranked'}</span>
+          </button>
+          <button
+            className="nav-pill"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setShowChatModal(true);
+            }}
+          >
+            💬 <span>{language === 'th' ? 'แชต' : language === 'zh' ? '聊天' : 'Chat'}</span>
+          </button>
+          <button
+            className="nav-pill"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setScreen('items');
+            }}
+          >
+            🎁 <span>{language === 'th' ? 'ไอเทมดรอป' : language === 'zh' ? '掉落道具' : 'Items'}</span>
+          </button>
+          <button
+            className="nav-pill"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setScreen('settings');
+            }}
+          >
+            ⚙ <span>{t.settings}</span>
+          </button>
+        </nav>
+
+        <LanguageSwitcher />
+
+        {profile.isGuest && (
+          <button
+            className="btn btn-cyan btn-sm"
+            onClick={() => {
+              soundManager.playMenuClick();
+              setShowAuthModal(true);
+            }}
+          >
+            <LogIn size={15} /> {t.login}
+          </button>
+        )}
+
+        <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen">
+          ⛶
+        </button>
+      </header>
+
+      {/* Main Hero Panel + Top 5 Ranked */}
+      <main className="rgb-shell">
+        <section className="hero-panel glass-frame">
+          {/* Left: Official Logo + 3D Orbit Hero Showcase */}
+          <div className="character-card">
+            <img
+              src="/assets/branding/logo.png"
+              alt="IRIS BOMBER"
+              className="iris-logo-img"
+              style={{ maxWidth: 184, marginBottom: 0 }}
+            />
+
+            <div className="showcase">
+              <div className="orbit orbit-one" />
+              <div className="orbit orbit-two" />
+              <span className="spark spark-one">✦</span>
+              <span className="spark spark-two">✧</span>
+              <div style={{ position: 'relative', zIndex: 2 }}>
+                <HeroFramedPreview
+                  characterId={profile.selectedCharacterId}
+                  cosmetics={profile.cosmetics}
+                  frameSetting={heroFrame}
+                  width={172}
+                  heroScale={1.92}
+                  animateWalk={true}
+                />
+              </div>
+            </div>
+
+            <h2>
+              {activeChar.name} – {activeChar.title}
+            </h2>
+            {!isCurrentCharOwned && (
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                style={{
+                  margin: '2px auto 6px',
+                  padding: '5px 14px',
+                  fontSize: '0.78rem',
+                  fontWeight: 900,
+                  background: 'linear-gradient(135deg, #facc15, #ea580c)',
+                  color: '#0f172a',
+                }}
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('character');
+                }}
+              >
+                🪙{' '}
+                {language === 'th'
+                  ? `ซื้อตัวละครลงเล่น (เริ่มต้น 50 เหรียญทอง)`
+                  : language === 'zh'
+                  ? '购买出战角色 (50 金币起)'
+                  : 'Buy Fighter (From 50 Gold)'}
+              </button>
+            )}
+            <div className="character-meta">
+              {t.wins}: <b>{profile.stats.wins}</b> <span>•</span> {t.matches}:{' '}
+              <b>{profile.stats.matchesPlayed}</b> <span>•</span>{' '}
+              <b>{profile.stats.rankPoints ?? 1000} RP</b>
+            </div>
+
+            <div className="character-switch">
+              <button onClick={() => cycleCharacter(-1)} aria-label="Previous Hero">
+                ‹
+              </button>
+              <span>
+                {language === 'th'
+                  ? 'เปลี่ยนตัวละคร'
+                  : language === 'zh'
+                  ? '切换角色'
+                  : 'Switch Hero'}
+              </span>
+              <button onClick={() => cycleCharacter(1)} aria-label="Next Hero">
+                ›
+              </button>
+            </div>
+          </div>
+
+          {/* Right: 3D RGB Menu Buttons */}
+          <div className="menu-area">
+            <div className="welcome-line">
+              <span className="live-dot" />
+              <span>
+                {language === 'th'
+                  ? 'ยินดีต้อนรับสู่สนามประลอง'
+                  : language === 'zh'
+                  ? '欢迎来到竞技场'
+                  : 'Welcome to the Arena'}
+              </span>
+              <b>{profile.username}</b>
+            </div>
+
+            {/* Top Primary Row: Split into Quick Play + Ranked */}
+            <div className="button-grid two">
+              <button className="game-button primary" onClick={handleQuickPlay}>
+                <Play size={22} />
+                <span>{t.quickPlay}</span>
+              </button>
+              <button
+                className="game-button primary ranked-hero-btn"
+                onClick={() => {
+                  requireOwnedCharacter(() => {
+                    soundManager.playMenuClick();
+                    setScreen('ranked');
+                  });
+                }}
+              >
+                <Trophy size={22} />
+                <span>
+                  {language === 'th' ? 'แรงค์' : language === 'zh' ? '排位赛' : 'RANKED'}
+                </span>
+                <span className="btn-arrow">»</span>
+              </button>
+            </div>
+
+            {/* Merged Create Room (includes Solo & Team modes) + Multiplayer + Join Room + Item Drops */}
+            <div className="button-grid two">
+              <button
+                className="game-button green"
+                onClick={() => {
+                  requireOwnedCharacter(() => {
+                    soundManager.playMenuClick();
+                    setScreen('single_player');
+                  });
+                }}
+              >
+                <PlusCircle size={19} /> {t.createRoom}
+              </button>
+              <button
+                className="game-button cyan"
+                onClick={() => {
+                  requireOwnedCharacter(() => {
+                    soundManager.playMenuClick();
+                    setScreen('multiplayer_browse');
+                  });
+                }}
+              >
+                <Globe size={20} /> {t.multiplayer}
+              </button>
+              <button
+                className="game-button dark"
+                onClick={() => {
+                  requireOwnedCharacter(() => {
+                    soundManager.playMenuClick();
+                    setScreen('multiplayer_join');
+                  });
+                }}
+              >
+                <KeyRound size={19} /> {t.joinRoom}
+              </button>
+              <button
+                className="game-button purple"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('items');
+                }}
+              >
+                <Package size={18} />{' '}
+                {language === 'th' ? 'ไอเทมดรอป' : language === 'zh' ? '掉落道具' : 'ITEM DROPS'}
+              </button>
+            </div>
+
+            <div className="button-grid four">
+              <button
+                className="game-button outline compact"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('character');
+                }}
+              >
+                <Users size={15} /> {t.character}
+              </button>
+              <button
+                className="game-button outline compact"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('customize');
+                }}
+              >
+                <Palette size={15} /> {t.customize}
+              </button>
+              <button
+                className="game-button outline compact"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('profile');
+                }}
+              >
+                <User size={15} /> {t.profile}
+              </button>
+              <button
+                className="game-button outline compact"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('settings');
+                }}
+              >
+                <Settings size={15} /> {t.settings}
+              </button>
+            </div>
+
+            {/* Dedicated 3D Avatar Studio Menu Entry (Separate Module & /avatar-studio Route) */}
+            <button
+              className="game-button gold"
+              style={{ width: '100%', minHeight: 42 }}
+              onClick={openAvatarStudio}
+            >
+              <Sparkles size={18} />
+              <span>AVATAR STUDIO</span>
+              <small style={{ fontSize: '0.75rem', opacity: 0.85, fontWeight: 700 }}>
+                ({language === 'th' ? 'แต่งตัว 3D Chibi & ร้านค้าแฟชั่น' : '3D Chibi & Fashion'})
+              </small>
+            </button>
+
+            <div className="quick-stats">
+              <div>
+                <span className="stat-icon">⚡</span>
+                <span>
+                  <b>{language === 'th' ? 'เซิร์ฟเวอร์' : language === 'zh' ? '服务器' : 'Server'}</b>
+                  <small>
+                    <i className="live-dot" />{' '}
+                    {language === 'th' ? 'ออนไลน์' : language === 'zh' ? '在线' : 'Online'}
+                  </small>
+                </span>
+              </div>
+              <div>
+                <span className="stat-icon">👥</span>
+                <span>
+                  <b>{language === 'th' ? 'ตัวละคร' : language === 'zh' ? '英雄数量' : 'Heroes'}</b>
+                  <small>{CHARACTERS.length} Heroes</small>
+                </span>
+              </div>
+              <div>
+                <span className="stat-icon">🗺</span>
+                <span>
+                  <b>{language === 'th' ? 'แผนที่' : language === 'zh' ? '地图数量' : 'Arenas'}</b>
+                  <small>{ALL_MAP_IDS.length} Maps</small>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Top 5 Ranked Leaderboard */}
+        {topFive.length > 0 && (
+          <section className="rgb-leaderboard glass-frame">
+            <div className="section-heading">
+              <div>
+                <span style={{ fontSize: 22 }}>🏆</span>
+                <h2>
+                  {language === 'th'
+                    ? 'โปรไฟล์ผู้เล่นสถิติสูงสุด 5 อันดับ'
+                    : language === 'zh'
+                    ? '最高战绩前 5 名玩家'
+                    : 'Top 5 Highest-Stat Players'}
+                </h2>
+                <small>(TOP 5 RANKED)</small>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span
+                  className="badge badge-green"
+                  style={{
+                    fontSize: '0.82rem',
+                    padding: '6px 14px',
+                    textTransform: 'none',
+                    letterSpacing: '0.01em',
+                  }}
+                >
+                  <i className="live-dot" />
+                  {language === 'th'
+                    ? `คนออนไลน์จริง: ${onlineCount} คน`
+                    : language === 'zh'
+                    ? `当前实时在线: ${onlineCount} 人`
+                    : `Online Now: ${onlineCount}`}
+                </span>
+                <button
+                  className="view-all"
+                  onClick={() => {
+                    soundManager.playMenuClick();
+                    setScreen('ranked');
+                  }}
+                >
+                  {language === 'th'
+                    ? 'ดูอันดับ & ลงแรงค์ »'
+                    : language === 'zh'
+                    ? '进入排位赛 »'
+                    : 'Open Ranked »'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rank-list">
+              {topFive.map((p) => {
+                const tier = getRankTier(p.rankPoints);
+                return (
+                  <button
+                    key={p.id}
+                    className={`rank-card ${p.rank <= 3 ? `rank-${p.rank}` : ''}`}
+                    onClick={() => {
+                      soundManager.playMenuClick();
+                      setInspectedPlayer({
+                        id: p.id,
+                        username: p.username,
+                        characterId: p.characterId,
+                        rank: p.rank,
+                        rankPoints: p.rankPoints,
+                        wins: p.wins,
+                        matchesPlayed: p.matchesPlayed,
+                        kills: p.kills,
+                        winRate: p.winRate,
+                        isProfilePublic: p.isProfilePublic !== false,
+                      });
+                    }}
+                  >
+                    <div className="rank-medal">{p.rank}</div>
+                    <div className="rank-avatar">
+                      <CharacterPreviewCanvas characterId={p.characterId} size={38} animateWalk={false} />
+                    </div>
+                    <div className="rank-info">
+                      <strong>{p.username}</strong>
+                      <b style={{ color: tier.color }}>{p.rankPoints.toLocaleString()} RP</b>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <footer className="rgb-footer">
+          <span>© 2026 IRIS BOMBER</span>
+          <span>
+            POWERED BY <b>IRIS STUDIO</b>
+          </span>
+          <span className="footer-status">
+            <i className="live-dot" /> ALL SYSTEMS NORMAL
+          </span>
+        </footer>
+      </main>
+
+      {inspectedPlayer && (
+        <PlayerProfileModal
+          player={inspectedPlayer}
+          onClose={() => setInspectedPlayer(null)}
+        />
+      )}
+
+      {showChatModal && (
+        <ChatModal
+          profile={profile}
+          onInspectPlayer={(p) => setInspectedPlayer(p)}
+          onClose={() => setShowChatModal(false)}
+        />
+      )}
+
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onSuccess={(accProfile, token) => {
+            setProfile(accProfile);
+            setAuthToken(token);
+            setShowAuthModal(false);
+          }}
+          onContinueGuest={() => setShowAuthModal(false)}
+        />
+      )}
+    </div>
+  );
+};
