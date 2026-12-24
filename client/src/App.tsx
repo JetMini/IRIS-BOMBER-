@@ -61,6 +61,7 @@ import {
 import { useLanguage } from './i18n/LanguageContext';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import {
+  HERO_FRAME_OPTIONS,
   getSavedHeroFrame,
   saveHeroFrame,
   type HeroFrameId,
@@ -1097,7 +1098,9 @@ export const App: React.FC = () => {
                 className="game-button outline compact"
                 onClick={() => {
                   soundManager.playMenuClick();
-                  setScreen('character');
+                  const idx = HERO_FRAME_OPTIONS.findIndex((f) => f.id === heroFrame);
+                  const next = HERO_FRAME_OPTIONS[(idx + 1) % HERO_FRAME_OPTIONS.length];
+                  handleHeroFrameChange(next.id);
                 }}
               >
                 <Sparkles size={15} />{' '}
@@ -1162,7 +1165,7 @@ export const App: React.FC = () => {
                 className="game-button outline compact"
                 onClick={() => {
                   soundManager.playMenuClick();
-                  setScreen('character');
+                  cycleCharacter(1);
                 }}
               >
                 <Users size={15} /> {t.character}
