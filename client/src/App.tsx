@@ -967,31 +967,6 @@ export const App: React.FC = () => {
             <h2>
               {activeChar.name} – {activeChar.title}
             </h2>
-            {!isCurrentCharOwned && (
-              <button
-                type="button"
-                className="btn btn-gold btn-sm"
-                style={{
-                  margin: '2px auto 6px',
-                  padding: '5px 14px',
-                  fontSize: '0.78rem',
-                  fontWeight: 900,
-                  background: 'linear-gradient(135deg, #facc15, #ea580c)',
-                  color: '#0f172a',
-                }}
-                onClick={() => {
-                  soundManager.playMenuClick();
-                  setScreen('character');
-                }}
-              >
-                🪙{' '}
-                {language === 'th'
-                  ? `ซื้อตัวละครลงเล่น (เริ่มต้น 50 เหรียญทอง)`
-                  : language === 'zh'
-                  ? '购买出战角色 (50 金币起)'
-                  : 'Buy Fighter (From 50 Gold)'}
-              </button>
-            )}
             <div className="character-meta">
               {t.wins}: <b>{profile.stats.wins}</b> <span>•</span> {t.matches}:{' '}
               <b>{profile.stats.matchesPlayed}</b> <span>•</span>{' '}
@@ -1099,16 +1074,7 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            <div className="button-grid four">
-              <button
-                className="game-button outline compact"
-                onClick={() => {
-                  soundManager.playMenuClick();
-                  setScreen('character');
-                }}
-              >
-                <Users size={15} /> {t.character}
-              </button>
+            <div className="button-grid three">
               <button
                 className="game-button outline compact"
                 onClick={() => {
@@ -1188,6 +1154,40 @@ export const App: React.FC = () => {
                   <small>{ALL_MAP_IDS.length} Maps</small>
                 </span>
               </div>
+            </div>
+
+            <div className="button-grid two" style={{ marginTop: 12 }}>
+              <button
+                className="game-button outline compact"
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('character');
+                }}
+              >
+                <Users size={15} /> {t.character}
+              </button>
+              {!isCurrentCharOwned && (
+                <button
+                  type="button"
+                  className="game-button gold compact"
+                  style={{
+                    fontWeight: 900,
+                    background: 'linear-gradient(135deg, #facc15, #ea580c)',
+                    color: '#0f172a',
+                  }}
+                  onClick={() => {
+                    soundManager.playMenuClick();
+                    setScreen('character');
+                  }}
+                >
+                  🪙{' '}
+                  {language === 'th'
+                    ? `ซื้อตัวละครลงเล่น (เริ่มต้น 50 เหรียญทอง)`
+                    : language === 'zh'
+                    ? '购买出战角色 (50 金币起)'
+                    : 'Buy Fighter (From 50 Gold)'}
+                </button>
+              )}
             </div>
           </div>
         </section>
