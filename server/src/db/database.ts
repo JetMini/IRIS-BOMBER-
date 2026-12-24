@@ -350,6 +350,7 @@ export class SQLiteDatabase implements IDatabase {
       nextPublic ? 1 : 0,
       userId
     );
+    syncUserRowToPostgres(this.db, userId);
     return this.findUserById(userId);
   }
 
