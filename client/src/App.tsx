@@ -1097,10 +1097,11 @@ export const App: React.FC = () => {
                 className="game-button outline compact"
                 onClick={() => {
                   soundManager.playMenuClick();
-                  setScreen('settings');
+                  setScreen('character');
                 }}
               >
-                <Settings size={15} /> {t.settings}
+                <Sparkles size={15} />{' '}
+                {language === 'th' ? 'เปลี่ยนกรอบตัวละคร' : language === 'zh' ? '更换展示框' : 'Hero Frame'}
               </button>
             </div>
 
