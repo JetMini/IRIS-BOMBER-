@@ -159,6 +159,30 @@ export const App: React.FC = () => {
   const [showChatModal, setShowChatModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showQuickPlayModal, setShowQuickPlayModal] = useState(false);
+  const [onlineMatchState, setOnlineMatchState] = useState<'idle' | 'searching' | 'timeout'>('idle');
+  const [onlineMatchMode, setOnlineMatchMode] = useState<'normal' | 'ranked'>('normal');
+  const [matchSeconds, setMatchSeconds] = useState(0);
+
+  useEffect(() => {
+    if (onlineMatchState !== 'searching') return;
+    const interval = setInterval(() => {
+      setMatchSeconds((prev) => {
+        if (prev + 1 >= 600) {
+          setOnlineMatchState('timeout');
+          return 600;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [onlineMatchState]);
+
+  const startOnlineRandomMatch = (mode: 'normal' | 'ranked') => {
+    soundManager.playMenuClick();
+    setOnlineMatchMode(mode);
+    setMatchSeconds(0);
+    setOnlineMatchState('searching');
+  };
   const [showRedeemModal, setShowRedeemModal] = useState(false);
   const [showEventsModal, setShowEventsModal] = useState(false);
   const [redeemCode, setRedeemCode] = useState('');
@@ -644,38 +668,173 @@ export const App: React.FC = () => {
         <div
           className="overlay-modal"
           style={{ position: 'fixed', zIndex: 105 }}
-          onClick={() => setShowQuickPlayModal(false)}
+          onClick={() => {
+            setOnlineMatchState('idle');
+            setShowQuickPlayModal(false);
+          }}
         >
           <div
             className="panel"
-            style={{ padding: 26, maxWidth: 420, width: '100%', textAlign: 'center' }}
+            style={{ padding: 24, maxWidth: 960, width: '95%', textAlign: 'center' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ fontSize: '1.35rem', color: '#fde047', margin: 0 }}>
-                {language === 'th' ? 'เลือกจำนวนผู้เล่น (เล่นทันที)' : language === 'zh' ? '选择人数 (快速开始)' : 'Quick Play Mode'}
+                {language === 'th' ? 'เลือกโหมดการเล่น (เล่นทันที)' : 'Quick Play Mode'}
               </h3>
-              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowQuickPlayModal(false)}>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: 6 }}
+                onClick={() => {
+                  setOnlineMatchState('idle');
+                  setShowQuickPlayModal(false);
+                }}
+              >
                 <X size={16} />
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <button
-                className="game-button primary"
-                style={{ width: '100%', padding: '14px 18px' }}
-                onClick={() => launchQuickPlayMatch(4)}
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                gap: 16,
+                textAlign: 'center',
+              }}
+            >
+              {/* ช่องที่ 1: เล่นกับบอท (ไม่ลงแรงค์) */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                <Users size={20} />{' '}
-                <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : language === 'zh' ? '4人混战模式' : '4 Players Battle'}</span>
-              </button>
-              <button
-                className="game-button cyan"
-                style={{ width: '100%', padding: '14px 18px' }}
-                onClick={() => launchQuickPlayMatch(8)}
+                <div style={{ fontWeight: 800, color: '#38bdf8', fontSize: '1.05rem' }}>
+                  🤖 เล่นกับบอท (ไม่ลงแรงค์)
+                </div>
+                <button
+                  className="game-button primary"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(4)}
+                >
+                  <Users size={18} />
+                  <span>โหมด บอท 4 คน (Bot 4 Players)</span>
+                </button>
+                <button
+                  className="game-button cyan"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(8)}
+                >
+                  <Users size={18} />
+                  <span>โหมด บอท 8 คน (Bot 8 Players)</span>
+                </button>
+              </div>
+
+              {/* ช่องที่ 2: ตัวเดิม */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(250, 204, 21, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                <Users size={20} />{' '}
-                <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : language === 'zh' ? '8人混战模式' : '8 Players Battle'}</span>
-              </button>
+                <div style={{ fontWeight: 800, color: '#fde047', fontSize: '1.05rem' }}>
+                  ⚡ เลือกจำนวนผู้เล่น (เล่นทันที)
+                </div>
+                <button
+                  className="game-button primary"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(4)}
+                >
+                  <Users size={18} />
+                  <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : '4 Players Battle'}</span>
+                </button>
+                <button
+                  className="game-button cyan"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(8)}
+                >
+                  <Users size={18} />
+                  <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : '8 Players Battle'}</span>
+                </button>
+              </div>
+
+              {/* ช่องที่ 3: สุ่มผู้เล่นออนไลน์ (ไม่เอาบอท) */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(74, 222, 128, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 800, color: '#4ade80', fontSize: '1.05rem' }}>
+                  🌐 สุ่มผู้เล่นออนไลน์ (ไม่เอาบอท)
+                </div>
+                {onlineMatchState === 'idle' && (
+                  <>
+                    <button
+                      className="game-button primary"
+                      style={{ width: '100%', padding: '12px 14px' }}
+                      onClick={() => startOnlineRandomMatch('normal')}
+                    >
+                      <Users size={18} />
+                      <span>โหมด สุ่มปกติ (ไม่ลงแรงค์)</span>
+                    </button>
+                    <button
+                      className="game-button gold"
+                      style={{ width: '100%', padding: '12px 14px' }}
+                      onClick={() => startOnlineRandomMatch('ranked')}
+                    >
+                      <Trophy size={18} />
+                      <span>สุ่ม ลงแรงค์ (จัดอันดับ)</span>
+                    </button>
+                  </>
+                )}
+                {onlineMatchState === 'searching' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+                    <div style={{ color: '#4ade80', fontWeight: 700 }}>
+                      กำลังสุ่มหาผู้เล่นออนไลน์ ({onlineMatchMode === 'ranked' ? 'ลงแรงค์' : 'สุ่มปกติ'})...
+                    </div>
+                    <div style={{ fontSize: '1.3rem', fontWeight: 900, color: '#fde047' }}>
+                      ⏱ {String(Math.floor(matchSeconds / 60)).padStart(2, '0')}:
+                      {String(matchSeconds % 60).padStart(2, '0')} / 10:00
+                    </div>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setOnlineMatchState('idle')}
+                    >
+                      ยกเลิกการสุ่ม
+                    </button>
+                  </div>
+                )}
+                {onlineMatchState === 'timeout' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+                    <div style={{ color: '#fca5a5', fontWeight: 700, fontSize: '0.9rem' }}>
+                      ⚠ เกิน 10 นาทีแล้ว ไม่พบผู้เล่นออนไลน์ กรุณากดสุ่มใหม่อีกครั้ง
+                    </div>
+                    <button
+                      className="game-button primary"
+                      style={{ width: '100%', padding: '10px 14px' }}
+                      onClick={() => startOnlineRandomMatch(onlineMatchMode)}
+                    >
+                      กดสุ่มใหม่
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1414,38 +1573,173 @@ export const App: React.FC = () => {
         <div
           className="overlay-modal"
           style={{ position: 'fixed', zIndex: 105 }}
-          onClick={() => setShowQuickPlayModal(false)}
+          onClick={() => {
+            setOnlineMatchState('idle');
+            setShowQuickPlayModal(false);
+          }}
         >
           <div
             className="panel"
-            style={{ padding: 26, maxWidth: 420, width: '100%', textAlign: 'center' }}
+            style={{ padding: 24, maxWidth: 960, width: '95%', textAlign: 'center' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ fontSize: '1.35rem', color: '#fde047', margin: 0 }}>
-                {language === 'th' ? 'เลือกจำนวนผู้เล่น (เล่นทันที)' : language === 'zh' ? '选择人数 (快速开始)' : 'Quick Play Mode'}
+                {language === 'th' ? 'เลือกโหมดการเล่น (เล่นทันที)' : 'Quick Play Mode'}
               </h3>
-              <button className="btn btn-ghost btn-sm" style={{ padding: 6 }} onClick={() => setShowQuickPlayModal(false)}>
+              <button
+                className="btn btn-ghost btn-sm"
+                style={{ padding: 6 }}
+                onClick={() => {
+                  setOnlineMatchState('idle');
+                  setShowQuickPlayModal(false);
+                }}
+              >
                 <X size={16} />
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <button
-                className="game-button primary"
-                style={{ width: '100%', padding: '14px 18px' }}
-                onClick={() => launchQuickPlayMatch(4)}
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                gap: 16,
+                textAlign: 'center',
+              }}
+            >
+              {/* ช่องที่ 1: เล่นกับบอท (ไม่ลงแรงค์) */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                <Users size={20} />{' '}
-                <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : language === 'zh' ? '4人混战模式' : '4 Players Battle'}</span>
-              </button>
-              <button
-                className="game-button cyan"
-                style={{ width: '100%', padding: '14px 18px' }}
-                onClick={() => launchQuickPlayMatch(8)}
+                <div style={{ fontWeight: 800, color: '#38bdf8', fontSize: '1.05rem' }}>
+                  🤖 เล่นกับบอท (ไม่ลงแรงค์)
+                </div>
+                <button
+                  className="game-button primary"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(4)}
+                >
+                  <Users size={18} />
+                  <span>โหมด บอท 4 คน (Bot 4 Players)</span>
+                </button>
+                <button
+                  className="game-button cyan"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(8)}
+                >
+                  <Users size={18} />
+                  <span>โหมด บอท 8 คน (Bot 8 Players)</span>
+                </button>
+              </div>
+
+              {/* ช่องที่ 2: ตัวเดิม */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(250, 204, 21, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
               >
-                <Users size={20} />{' '}
-                <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : language === 'zh' ? '8人混战模式' : '8 Players Battle'}</span>
-              </button>
+                <div style={{ fontWeight: 800, color: '#fde047', fontSize: '1.05rem' }}>
+                  ⚡ เลือกจำนวนผู้เล่น (เล่นทันที)
+                </div>
+                <button
+                  className="game-button primary"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(4)}
+                >
+                  <Users size={18} />
+                  <span>{language === 'th' ? 'โหมด 4 คน (4 Players)' : '4 Players Battle'}</span>
+                </button>
+                <button
+                  className="game-button cyan"
+                  style={{ width: '100%', padding: '12px 14px' }}
+                  onClick={() => launchQuickPlayMatch(8)}
+                >
+                  <Users size={18} />
+                  <span>{language === 'th' ? 'โหมด 8 คน (8 Players)' : '8 Players Battle'}</span>
+                </button>
+              </div>
+
+              {/* ช่องที่ 3: สุ่มผู้เล่นออนไลน์ (ไม่เอาบอท) */}
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  border: '1px solid rgba(74, 222, 128, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 800, color: '#4ade80', fontSize: '1.05rem' }}>
+                  🌐 สุ่มผู้เล่นออนไลน์ (ไม่เอาบอท)
+                </div>
+                {onlineMatchState === 'idle' && (
+                  <>
+                    <button
+                      className="game-button primary"
+                      style={{ width: '100%', padding: '12px 14px' }}
+                      onClick={() => startOnlineRandomMatch('normal')}
+                    >
+                      <Users size={18} />
+                      <span>โหมด สุ่มปกติ (ไม่ลงแรงค์)</span>
+                    </button>
+                    <button
+                      className="game-button gold"
+                      style={{ width: '100%', padding: '12px 14px' }}
+                      onClick={() => startOnlineRandomMatch('ranked')}
+                    >
+                      <Trophy size={18} />
+                      <span>สุ่ม ลงแรงค์ (จัดอันดับ)</span>
+                    </button>
+                  </>
+                )}
+                {onlineMatchState === 'searching' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+                    <div style={{ color: '#4ade80', fontWeight: 700 }}>
+                      กำลังสุ่มหาผู้เล่นออนไลน์ ({onlineMatchMode === 'ranked' ? 'ลงแรงค์' : 'สุ่มปกติ'})...
+                    </div>
+                    <div style={{ fontSize: '1.3rem', fontWeight: 900, color: '#fde047' }}>
+                      ⏱ {String(Math.floor(matchSeconds / 60)).padStart(2, '0')}:
+                      {String(matchSeconds % 60).padStart(2, '0')} / 10:00
+                    </div>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setOnlineMatchState('idle')}
+                    >
+                      ยกเลิกการสุ่ม
+                    </button>
+                  </div>
+                )}
+                {onlineMatchState === 'timeout' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+                    <div style={{ color: '#fca5a5', fontWeight: 700, fontSize: '0.9rem' }}>
+                      ⚠ เกิน 10 นาทีแล้ว ไม่พบผู้เล่นออนไลน์ กรุณากดสุ่มใหม่อีกครั้ง
+                    </div>
+                    <button
+                      className="game-button primary"
+                      style={{ width: '100%', padding: '10px 14px' }}
+                      onClick={() => startOnlineRandomMatch(onlineMatchMode)}
+                    >
+                      กดสุ่มใหม่
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
