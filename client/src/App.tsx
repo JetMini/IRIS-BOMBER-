@@ -850,15 +850,26 @@ export const App: React.FC = () => {
           zIndex: 2000,
         }}
       >
+        <style>{`
+          @keyframes irisPlayBtnFloat {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(-5px) scale(1.04); }
+          }
+        `}</style>
         <button
           type="button"
           className="game-button gold"
           style={{
-            padding: '16px 52px',
-            fontSize: '1.35rem',
+            position: 'absolute',
+            top: '52%',
+            padding: '18px 60px',
+            fontSize: '1.55rem',
             fontWeight: 900,
             borderRadius: 999,
-            boxShadow: '0 0 32px rgba(250, 204, 21, 0.75)',
+            border: '3px solid #ffffff',
+            outline: '4px solid #ea580c',
+            boxShadow: '0 0 0 7px rgba(15, 23, 42, 0.75), 0 0 36px rgba(250, 204, 21, 0.9)',
+            animation: 'irisPlayBtnFloat 2.2s ease-in-out infinite',
             cursor: 'pointer',
           }}
           onClick={() => {
