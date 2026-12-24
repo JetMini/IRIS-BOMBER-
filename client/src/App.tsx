@@ -173,6 +173,19 @@ export const App: React.FC = () => {
   };
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(true);
+  const [showTitleCover, setShowTitleCover] = useState(true);
+  const [loadingOverlay, setLoadingOverlay] = useState(false);
+  const isFirstScreenRender = React.useRef(true);
+
+  useEffect(() => {
+    if (isFirstScreenRender.current) {
+      isFirstScreenRender.current = false;
+      return;
+    }
+    setLoadingOverlay(true);
+    const timer = setTimeout(() => setLoadingOverlay(false), 3000);
+    return () => clearTimeout(timer);
+  }, [screen]);
 
   // Local match state
   const [localMatch, setLocalMatch] = useState<{
@@ -778,6 +791,80 @@ export const App: React.FC = () => {
           />
         )}
       </Suspense>
+    );
+  }
+
+  if (loadingOverlay) {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundImage: 'url(/assets/branding/cover3.png)',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          paddingBottom: '7vh',
+          zIndex: 2500,
+        }}
+      >
+        <div
+          style={{
+            padding: '12px 28px',
+            borderRadius: 999,
+            background: 'rgba(6, 10, 28, 0.82)',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            color: '#f8fafc',
+            fontWeight: 700,
+            fontSize: '1.05rem',
+            boxShadow: '0 8px 28px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          ⏳ กำลังโหลด...
+        </div>
+      </div>
+    );
+  }
+
+  if (showTitleCover) {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundImage: 'url(/assets/branding/cover2.png)',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          paddingBottom: '8vh',
+          zIndex: 2000,
+        }}
+      >
+        <button
+          type="button"
+          className="game-button gold"
+          style={{
+            padding: '16px 52px',
+            fontSize: '1.35rem',
+            fontWeight: 900,
+            borderRadius: 999,
+            boxShadow: '0 0 32px rgba(250, 204, 21, 0.75)',
+            cursor: 'pointer',
+          }}
+          onClick={() => {
+            soundManager.playMenuClick();
+            setShowTitleCover(false);
+          }}
+        >
+          ▶ เล่นเกมส์
+        </button>
+      </div>
     );
   }
 
