@@ -7,6 +7,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import {
   initPostgresAndLoadIntoSqlite,
+  syncRewardKeyToPostgres,
   syncStudioRowToPostgres,
   syncUserRowToPostgres,
 } from './pgSync.js';
@@ -384,6 +385,7 @@ export class SQLiteDatabase implements IDatabase {
       Math.round(rpDelta),
       userId
     );
+    syncUserRowToPostgres(this.db, userId);
     return this.findUserById(userId);
   }
 
@@ -474,11 +476,13 @@ export class SQLiteDatabase implements IDatabase {
 
   public setUserRole(userId: string, role: 'player' | 'admin'): StoredUserRecord | null {
     this.db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, userId);
+    syncUserRowToPostgres(this.db, userId);
     return this.findUserById(userId);
   }
 
   public setUserBanned(userId: string, isBanned: boolean): StoredUserRecord | null {
     this.db.prepare('UPDATE users SET is_banned = ? WHERE id = ?').run(isBanned ? 1 : 0, userId);
+    syncUserRowToPostgres(this.db, userId);
     return this.findUserById(userId);
   }
 
@@ -497,6 +501,7 @@ export class SQLiteDatabase implements IDatabase {
         key.createdBy,
         key.createdAt
       );
+    syncRewardKeyToPostgres(this.db, key.code);
     return key;
   }
 
@@ -538,6 +543,7 @@ export class SQLiteDatabase implements IDatabase {
     this.db
       .prepare('UPDATE reward_keys SET used_count = ?, used_by_json = ? WHERE code = ?')
       .run(key.usedCount + 1, JSON.stringify(nextUsers), key.code);
+    syncRewardKeyToPostgres(this.db, key.code);
   }
 }
 

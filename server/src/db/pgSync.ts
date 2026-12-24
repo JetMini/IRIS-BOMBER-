@@ -186,3 +186,26 @@ export function syncStudioRowToPostgres(sqlite: DatabaseSync, userId: string): v
     ]
   ).catch((err) => console.error('[Neon PG] syncStudio error:', err));
 }
+
+export function syncRewardKeyToPostgres(sqlite: DatabaseSync, code: string): void {
+  const p = getPool();
+  if (!p) return;
+  const r = sqlite.prepare('SELECT * FROM reward_keys WHERE code = ?').get(code) as Record<string, unknown> | undefined;
+  if (!r) return;
+  p.query(
+    `INSERT INTO reward_keys (code, reward_coins, max_uses, used_count, used_by_json, created_by, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT(code) DO UPDATE SET
+       reward_coins=EXCLUDED.reward_coins, max_uses=EXCLUDED.max_uses,
+       used_count=EXCLUDED.used_count, used_by_json=EXCLUDED.used_by_json`,
+    [
+      r.code,
+      Number(r.reward_coins ?? 0),
+      Number(r.max_uses ?? 1),
+      Number(r.used_count ?? 0),
+      r.used_by_json ?? '[]',
+      r.created_by ?? '',
+      r.created_at ?? new Date().toISOString(),
+    ]
+  ).catch((err) => console.error('[Neon PostgreSQL] reward_key sync error:', err));
+}
