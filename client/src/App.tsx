@@ -1431,28 +1431,26 @@ export const App: React.FC = () => {
               >
                 <Users size={15} /> {t.character}
               </button>
-              {!isCurrentCharOwned && (
-                <button
-                  type="button"
-                  className="game-button gold compact"
-                  style={{
-                    fontWeight: 900,
-                    background: 'linear-gradient(135deg, #facc15, #ea580c)',
-                    color: '#0f172a',
-                  }}
-                  onClick={() => {
-                    soundManager.playMenuClick();
-                    setScreen('character');
-                  }}
-                >
-                  🪙{' '}
-                  {language === 'th'
-                    ? `ซื้อตัวละครลงเล่น (เริ่มต้น 50 เหรียญทอง)`
-                    : language === 'zh'
-                    ? '购买出战角色 (50 金币起)'
-                    : 'Buy Fighter (From 50 Gold)'}
-                </button>
-              )}
+              <button
+                type="button"
+                className="game-button gold compact"
+                style={{
+                  fontWeight: 900,
+                  background: 'linear-gradient(135deg, #facc15, #ea580c)',
+                  color: '#0f172a',
+                }}
+                onClick={() => {
+                  soundManager.playMenuClick();
+                  setScreen('character');
+                }}
+              >
+                🪙{' '}
+                {language === 'th'
+                  ? `ซื้อตัวละครลงเล่น (เริ่มต้น 50 เหรียญทอง)`
+                  : language === 'zh'
+                  ? '购买出战角色 (50 金币起)'
+                  : 'Buy Fighter (From 50 Gold)'}
+              </button>
             </div>
           </div>
         </section>
