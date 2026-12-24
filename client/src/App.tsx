@@ -200,6 +200,30 @@ export const App: React.FC = () => {
   const [showAuthModal, setShowAuthModal] = useState(true);
   const [showTitleCover, setShowTitleCover] = useState(true);
   const [loadingOverlay, setLoadingOverlay] = useState(false);
+
+  // Persist per-account purchasedCharacters, last selectedCharacterId, and cosmetics in localStorage
+  // so they survive Render Free Tier server restarts.
+  useEffect(() => {
+    if (!profile?.id) return;
+    try {
+      const key = `iris_bomber_user_cache_${profile.id}`;
+      const prevRaw = localStorage.getItem(key);
+      const prev = prevRaw ? JSON.parse(prevRaw) : {};
+      const mergedPurchased = Array.from(
+        new Set([...(prev.purchasedCharacters ?? []), ...(profile.purchasedCharacters ?? [])])
+      );
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          purchasedCharacters: mergedPurchased,
+          selectedCharacterId: profile.selectedCharacterId,
+          cosmetics: profile.cosmetics,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [profile]);
   const isFirstScreenRender = React.useRef(true);
 
   useEffect(() => {
@@ -944,7 +968,26 @@ export const App: React.FC = () => {
           <AuthModal
             onClose={() => setShowAuthModal(false)}
             onSuccess={(accProfile, token) => {
-              setProfile(accProfile);
+              let mergedProfile = accProfile;
+              try {
+                const raw = localStorage.getItem(`iris_bomber_user_cache_${accProfile.id}`);
+                if (raw) {
+                  const cached = JSON.parse(raw);
+                  const mergedPurchased = Array.from(
+                    new Set([...(accProfile.purchasedCharacters ?? []), ...(cached.purchasedCharacters ?? [])])
+                  );
+                  mergedProfile = {
+                    ...accProfile,
+                    purchasedCharacters: mergedPurchased,
+                    unlockedCharacters: mergedPurchased,
+                    selectedCharacterId: cached.selectedCharacterId || accProfile.selectedCharacterId,
+                    cosmetics: cached.cosmetics || accProfile.cosmetics,
+                  };
+                }
+              } catch {
+                // ignore
+              }
+              setProfile(mergedProfile);
               setAuthToken(token);
               setShowAuthModal(false);
             }}
