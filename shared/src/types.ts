@@ -374,6 +374,29 @@ export interface ChatMessage {
   timestamp: string;
 }
 
+export interface PrivateChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderCharacterId: string;
+  recipientId: string;
+  recipientName: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface AdminSupportMessage {
+  id: string;
+  ticketUserId: string;
+  ticketUsername: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'player' | 'admin';
+  senderCharacterId: string;
+  text: string;
+  timestamp: string;
+}
+
 export interface UserProfile {
   id: string;
   username: string;

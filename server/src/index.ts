@@ -18,6 +18,8 @@ import {
   getRankTier,
   type ChatChannel,
   type ChatMessage,
+  type PrivateChatMessage,
+  type AdminSupportMessage,
   type LeaderboardEntry,
   type PlayerInput,
 } from '@iris-bomber/shared';
@@ -93,6 +95,9 @@ function checkRateLimit(key: string, maxRequests: number, windowMs: number): boo
 }
 
 // In-memory recent chat history for all 3 channels (World, Friends, Team)
+const privateChatHistory: PrivateChatMessage[] = [];
+const adminSupportHistory: AdminSupportMessage[] = [];
+const socketUserMap = new Map<string, { userId: string; username: string; role: 'player' | 'admin' }>();
 const chatHistory: Record<ChatChannel, ChatMessage[]> = {
   world: [
     {
@@ -973,6 +978,127 @@ io.on('connection', (socket) => {
   socket.on('chat:get', () => {
     socket.emit('chat:history', chatHistory);
   });
+
+  socket.on('chat:register', (payload: { userId?: string; username?: string; token?: string | null }) => {
+    const tokenUid = payload?.token ? verifySessionToken(payload.token) : null;
+    const dbUser = tokenUid ? db.findUserById(tokenUid) : null;
+    const userId = dbUser ? dbUser.id : String(payload?.userId || '').trim();
+    const username = dbUser ? dbUser.username : String(payload?.username || 'Guest').trim();
+    const role: 'player' | 'admin' = dbUser?.role === 'admin' ? 'admin' : 'player';
+    if (!userId) return;
+
+    socketUserMap.set(socket.id, { userId, username, role });
+    socket.join(`user:${userId}`);
+    if (role === 'admin') {
+      socket.join('admins');
+    }
+
+    socket.emit(
+      'chat:private:history',
+      privateChatHistory.filter((m) => m.senderId === userId || m.recipientId === userId)
+    );
+    socket.emit(
+      'chat:admin:history',
+      role === 'admin'
+        ? adminSupportHistory
+        : adminSupportHistory.filter((m) => m.ticketUserId === userId)
+    );
+  });
+
+  socket.on(
+    'chat:private:send',
+    (payload: {
+      senderId: string;
+      senderName: string;
+      senderCharacterId: string;
+      recipientUsername: string;
+      text: string;
+    }) => {
+      const text = String(payload?.text ?? '').trim().slice(0, 220);
+      const targetName = String(payload?.recipientUsername ?? '').trim();
+      if (!text || !targetName) return;
+      if (containsProfanity(text)) {
+        socket.emit('chat:error', 'ข้อความมีคำหยาบคายหรือคำต้องห้าม ไม่สามารถส่งได้');
+        return;
+      }
+
+      const dbTarget = db.findUserByUsername(targetName);
+      let recipientId = dbTarget?.id ?? '';
+      let recipientName = dbTarget?.username ?? targetName;
+      if (!recipientId) {
+        for (const u of socketUserMap.values()) {
+          if (u.username.toLowerCase() === targetName.toLowerCase()) {
+            recipientId = u.userId;
+            recipientName = u.username;
+            break;
+          }
+        }
+      }
+      if (!recipientId) {
+        socket.emit('chat:error', `ไม่พบผู้เล่นชื่อ "${targetName}"`);
+        return;
+      }
+
+      const msg: PrivateChatMessage = {
+        id: `dm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        senderId: String(payload.senderId || 'guest'),
+        senderName: String(payload.senderName || 'Guest').slice(0, 20),
+        senderCharacterId: String(payload.senderCharacterId || 'iris'),
+        recipientId,
+        recipientName,
+        text,
+        timestamp: new Date().toISOString(),
+      };
+      privateChatHistory.push(msg);
+      if (privateChatHistory.length > 200) privateChatHistory.shift();
+
+      io.to(`user:${msg.senderId}`).to(`user:${msg.recipientId}`).emit('chat:private:message', msg);
+    }
+  );
+
+  socket.on(
+    'chat:admin:send',
+    (payload: {
+      senderId: string;
+      senderName: string;
+      senderCharacterId: string;
+      ticketUserId?: string;
+      ticketUsername?: string;
+      text: string;
+    }) => {
+      const text = String(payload?.text ?? '').trim().slice(0, 300);
+      if (!text) return;
+      if (containsProfanity(text)) {
+        socket.emit('chat:error', 'ข้อความมีคำหยาบคายหรือคำต้องห้าม ไม่สามารถส่งได้');
+        return;
+      }
+
+      const reg = socketUserMap.get(socket.id);
+      const senderRole: 'player' | 'admin' = reg?.role === 'admin' ? 'admin' : 'player';
+      const senderId = String(payload.senderId || reg?.userId || 'guest');
+      const senderName = String(payload.senderName || reg?.username || 'Guest').slice(0, 20);
+      const ticketUserId =
+        senderRole === 'admin' && payload.ticketUserId ? String(payload.ticketUserId) : senderId;
+      const ticketUsername =
+        senderRole === 'admin' && payload.ticketUsername ? String(payload.ticketUsername) : senderName;
+
+      const msg: AdminSupportMessage = {
+        id: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ticketUserId,
+        ticketUsername,
+        senderId,
+        senderName,
+        senderRole,
+        senderCharacterId: String(payload.senderCharacterId || 'iris'),
+        text,
+        timestamp: new Date().toISOString(),
+      };
+      adminSupportHistory.push(msg);
+      if (adminSupportHistory.length > 200) adminSupportHistory.shift();
+
+      io.to('admins').to(`user:${ticketUserId}`).emit('chat:admin:message', msg);
+    }
+  );
 
   socket.on(
     'chat:send',
