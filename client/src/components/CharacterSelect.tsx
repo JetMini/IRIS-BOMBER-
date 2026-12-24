@@ -702,19 +702,19 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                     characterId={char.id}
                     cosmetics={profile.cosmetics}
                     frameSetting="hero3_iris"
-                    width={162}
-                    heroScale={1.82}
+                    width={114}
+                    heroScale={1.28}
                     animateWalk={isHovered}
                   />
                 </div>
 
                 <div
                   className="arcade-font"
-                  style={{ fontSize: '1.08rem', color: char.primaryColor, marginTop: 6 }}
+                  style={{ fontSize: '0.88rem', color: char.primaryColor, marginTop: 4 }}
                 >
                   {char.name}
                 </div>
-                <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginBottom: 8 }}>
+                <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginBottom: 6 }}>
                   {char.title}
                 </div>
 
