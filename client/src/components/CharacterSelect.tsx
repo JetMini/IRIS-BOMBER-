@@ -33,6 +33,7 @@ interface CharacterSelectProps {
   profile: UserProfile;
   goldCoins: number;
   heroFrame: HeroFrameId;
+  ownedOnly?: boolean;
   noticeMessage?: string | null;
   onChangeHeroFrame: (frame: HeroFrameId) => void;
   onSelectCharacter: (characterId: string) => void;
@@ -131,6 +132,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
   profile,
   goldCoins,
   heroFrame,
+  ownedOnly = false,
   noticeMessage,
   onChangeHeroFrame,
   onSelectCharacter,
@@ -624,7 +626,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
       {/* Filtered Character Roster Grid for Active Category (or Coming Soon Showcase for Special / Event) */}
       {categoryCharacters.length > 0 ? (
         <div className="grid-4">
-          {categoryCharacters.map((char) => {
+          {(ownedOnly ? categoryCharacters.filter((c) => ownedSet.has(c.id)) : categoryCharacters).map((char) => {
             const isOwned = ownedSet.has(char.id);
             const isEquipped = isOwned && char.id === profile.selectedCharacterId;
             const isInspected = char.id === activeChar.id;

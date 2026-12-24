@@ -159,6 +159,7 @@ export const App: React.FC = () => {
   const [showChatModal, setShowChatModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showQuickPlayModal, setShowQuickPlayModal] = useState(false);
+  const [showOwnedCharactersOnly, setShowOwnedCharactersOnly] = useState(false);
   const [onlineMatchState, setOnlineMatchState] = useState<'idle' | 'searching' | 'timeout'>('idle');
   const [onlineMatchMode, setOnlineMatchMode] = useState<'normal' | 'ranked'>('normal');
   const [matchSeconds, setMatchSeconds] = useState(0);
@@ -592,6 +593,7 @@ export const App: React.FC = () => {
         profile={profile}
         goldCoins={liveGold}
         heroFrame={heroFrame}
+        ownedOnly={showOwnedCharactersOnly}
         noticeMessage={characterNotice}
         onChangeHeroFrame={handleHeroFrameChange}
         onSelectCharacter={(characterId) => {
@@ -1426,7 +1428,8 @@ export const App: React.FC = () => {
                 className="game-button outline compact"
                 onClick={() => {
                   soundManager.playMenuClick();
-                  cycleCharacter(1);
+                  setShowOwnedCharactersOnly(true);
+                  setScreen('character');
                 }}
               >
                 <Users size={15} /> {t.character}
@@ -1441,6 +1444,7 @@ export const App: React.FC = () => {
                 }}
                 onClick={() => {
                   soundManager.playMenuClick();
+                  setShowOwnedCharactersOnly(false);
                   setScreen('character');
                 }}
               >
