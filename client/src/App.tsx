@@ -160,6 +160,67 @@ export const App: React.FC = () => {
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [showQuickPlayModal, setShowQuickPlayModal] = useState(false);
   const [showOwnedCharactersOnly, setShowOwnedCharactersOnly] = useState(false);
+  const [onlineSeconds, setOnlineSeconds] = useState(0);
+  const [claimedOnlineTiers, setClaimedOnlineTiers] = useState<number[]>([]);
+  const [showOnlineRewardModal, setShowOnlineRewardModal] = useState(false);
+
+  const getUtcDateKey = () => new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    const key = `iris_bomber_online_reward_${profile.id}_${getUtcDateKey()}`;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setOnlineSeconds(Number(parsed.seconds) || 0);
+        setClaimedOnlineTiers(Array.isArray(parsed.claimed) ? parsed.claimed : []);
+      } else {
+        setOnlineSeconds(0);
+        setClaimedOnlineTiers([]);
+      }
+    } catch {
+      setOnlineSeconds(0);
+      setClaimedOnlineTiers([]);
+    }
+  }, [profile.id]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const dateKey = getUtcDateKey();
+      const storageKey = `iris_bomber_online_reward_${profile.id}_${dateKey}`;
+      setOnlineSeconds((prev) => {
+        const next = prev + 1;
+        if (next === 600 || next === 1800 || next === 3600) {
+          soundManager.playPowerUp();
+        }
+        try {
+          const raw = localStorage.getItem(storageKey);
+          const cur = raw ? JSON.parse(raw) : { claimed: [] };
+          localStorage.setItem(storageKey, JSON.stringify({ seconds: next, claimed: cur.claimed ?? [] }));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [profile.id]);
+
+  const handleClaimOnlineTier = (minutes: number) => {
+    if (onlineSeconds < minutes * 60 || claimedOnlineTiers.includes(minutes)) return;
+    soundManager.playPowerUp();
+    const nextClaimed = [...claimedOnlineTiers, minutes];
+    setClaimedOnlineTiers(nextClaimed);
+    const storageKey = `iris_bomber_online_reward_${profile.id}_${getUtcDateKey()}`;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ seconds: onlineSeconds, claimed: nextClaimed }));
+    } catch {
+      // ignore
+    }
+    const w = wardrobeService.load(profile.id);
+    wardrobeService.save({ ...w, demoCoins: (w.demoCoins ?? 0) + 20 });
+    setWalletTick((v) => v + 1);
+  };
   const [onlineMatchState, setOnlineMatchState] = useState<'idle' | 'searching' | 'timeout'>('idle');
   const [onlineMatchMode, setOnlineMatchMode] = useState<'normal' | 'ranked'>('normal');
   const [matchSeconds, setMatchSeconds] = useState(0);
@@ -690,7 +751,125 @@ export const App: React.FC = () => {
           onOpenAuth={() => setShowAuthModal(true)}
           onBackToMainMenu={closeAvatarStudio}
         />
-        {showQuickPlayModal && (
+        {showOnlineRewardModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 120 }}
+          onClick={() => setShowOnlineRewardModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 22, maxWidth: 400, width: '92%', textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, color: '#fde047', fontSize: '1.15rem' }}>
+                🕰 รางวัลออนไลน์ประจำวัน
+              </h3>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowOnlineRewardModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: 14 }}>
+              เวลาออนไลน์วันนี้: <b style={{ color: '#fde047' }}>{Math.floor(onlineSeconds / 60)} นาที {onlineSeconds % 60} วินาที</b>
+              <br />
+              (รีเซ็ตใหม่ทุกวันเวลา 00:00 น. UTC)
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {[10, 30, 60].map((min) => {
+                const ready = onlineSeconds >= min * 60;
+                const claimed = claimedOnlineTiers.includes(min);
+                return (
+                  <div
+                    key={min}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '10px 14px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.75)',
+                      border: ready && !claimed ? '1px solid #facc15' : '1px solid rgba(255,255,255,0.12)',
+                    }}
+                  >
+                    <div style={{ textAlign: 'left' }}>
+                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>ออนไลน์ครบ {min} นาที</div>
+                      <div style={{ fontSize: '0.8rem', color: '#facc15' }}>🪙 รับทอง +20</div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${claimed ? 'btn-ghost' : ready ? 'btn-gold' : 'btn-ghost'}`}
+                      disabled={!ready || claimed}
+                      onClick={() => handleClaimOnlineTier(min)}
+                    >
+                      {claimed ? 'รับแล้ว ✓' : ready ? 'รับรางวัล' : `รออีก ${Math.max(1, Math.ceil((min * 60 - onlineSeconds) / 60))} น.`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Antique Circular Clock Widget (Top Right) */}
+      <button
+        type="button"
+        onClick={() => {
+          soundManager.playMenuClick();
+          setShowOnlineRewardModal(true);
+        }}
+        title="รางวัลออนไลน์ตามเวลา"
+        style={{
+          position: 'fixed',
+          top: 76,
+          right: 20,
+          zIndex: 90,
+          width: 74,
+          height: 74,
+          borderRadius: '50%',
+          background: 'radial-gradient(circle at 35% 30%, #451a03, #1c1917 75%)',
+          border: '3px solid #d97706',
+          outline: '2px solid #fde047',
+          boxShadow: '0 4px 20px rgba(217, 119, 6, 0.55)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#fef3c7',
+          cursor: 'pointer',
+        }}
+      >
+        <span style={{ fontSize: '1.15rem', lineHeight: 1 }}>🕰</span>
+        <span style={{ fontSize: '0.72rem', fontWeight: 900, marginTop: 2 }}>
+          {String(Math.floor(onlineSeconds / 60)).padStart(2, '0')}:
+          {String(onlineSeconds % 60).padStart(2, '0')}
+        </span>
+        {[10, 30, 60].some((m) => onlineSeconds >= m * 60 && !claimedOnlineTiers.includes(m)) && (
+          <span
+            style={{
+              position: 'absolute',
+              top: -4,
+              right: -4,
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: '#ef4444',
+              color: '#fff',
+              fontSize: '0.68rem',
+              fontWeight: 900,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '2px solid #fff',
+            }}
+          >
+            !
+          </span>
+        )}
+      </button>
+
+      {showQuickPlayModal && (
         <div
           className="overlay-modal"
           style={{ position: 'fixed', zIndex: 105 }}
@@ -1613,6 +1792,124 @@ export const App: React.FC = () => {
           onClose={() => setShowChatModal(false)}
         />
       )}
+
+      {showOnlineRewardModal && (
+        <div
+          className="overlay-modal"
+          style={{ position: 'fixed', zIndex: 120 }}
+          onClick={() => setShowOnlineRewardModal(false)}
+        >
+          <div
+            className="panel"
+            style={{ padding: 22, maxWidth: 400, width: '92%', textAlign: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, color: '#fde047', fontSize: '1.15rem' }}>
+                🕰 รางวัลออนไลน์ประจำวัน
+              </h3>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowOnlineRewardModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: 14 }}>
+              เวลาออนไลน์วันนี้: <b style={{ color: '#fde047' }}>{Math.floor(onlineSeconds / 60)} นาที {onlineSeconds % 60} วินาที</b>
+              <br />
+              (รีเซ็ตใหม่ทุกวันเวลา 00:00 น. UTC)
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {[10, 30, 60].map((min) => {
+                const ready = onlineSeconds >= min * 60;
+                const claimed = claimedOnlineTiers.includes(min);
+                return (
+                  <div
+                    key={min}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '10px 14px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.75)',
+                      border: ready && !claimed ? '1px solid #facc15' : '1px solid rgba(255,255,255,0.12)',
+                    }}
+                  >
+                    <div style={{ textAlign: 'left' }}>
+                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>ออนไลน์ครบ {min} นาที</div>
+                      <div style={{ fontSize: '0.8rem', color: '#facc15' }}>🪙 รับทอง +20</div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${claimed ? 'btn-ghost' : ready ? 'btn-gold' : 'btn-ghost'}`}
+                      disabled={!ready || claimed}
+                      onClick={() => handleClaimOnlineTier(min)}
+                    >
+                      {claimed ? 'รับแล้ว ✓' : ready ? 'รับรางวัล' : `รออีก ${Math.max(1, Math.ceil((min * 60 - onlineSeconds) / 60))} น.`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Antique Circular Clock Widget (Top Right) */}
+      <button
+        type="button"
+        onClick={() => {
+          soundManager.playMenuClick();
+          setShowOnlineRewardModal(true);
+        }}
+        title="รางวัลออนไลน์ตามเวลา"
+        style={{
+          position: 'fixed',
+          top: 76,
+          right: 20,
+          zIndex: 90,
+          width: 74,
+          height: 74,
+          borderRadius: '50%',
+          background: 'radial-gradient(circle at 35% 30%, #451a03, #1c1917 75%)',
+          border: '3px solid #d97706',
+          outline: '2px solid #fde047',
+          boxShadow: '0 4px 20px rgba(217, 119, 6, 0.55)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#fef3c7',
+          cursor: 'pointer',
+        }}
+      >
+        <span style={{ fontSize: '1.15rem', lineHeight: 1 }}>🕰</span>
+        <span style={{ fontSize: '0.72rem', fontWeight: 900, marginTop: 2 }}>
+          {String(Math.floor(onlineSeconds / 60)).padStart(2, '0')}:
+          {String(onlineSeconds % 60).padStart(2, '0')}
+        </span>
+        {[10, 30, 60].some((m) => onlineSeconds >= m * 60 && !claimedOnlineTiers.includes(m)) && (
+          <span
+            style={{
+              position: 'absolute',
+              top: -4,
+              right: -4,
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: '#ef4444',
+              color: '#fff',
+              fontSize: '0.68rem',
+              fontWeight: 900,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: '2px solid #fff',
+            }}
+          >
+            !
+          </span>
+        )}
+      </button>
 
       {showQuickPlayModal && (
         <div
