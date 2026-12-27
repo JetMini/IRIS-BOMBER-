@@ -9,6 +9,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 export const LandscapeGuard: React.FC = () => {
   const { language } = useLanguage();
   const [needsLandscape, setNeedsLandscape] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     const checkOrientation = () => {
@@ -40,7 +41,7 @@ export const LandscapeGuard: React.FC = () => {
     }
   };
 
-  if (!needsLandscape) return null;
+  if (!needsLandscape || dismissed) return null;
 
   return (
     <div className="landscape-guard-overlay">
@@ -83,6 +84,14 @@ export const LandscapeGuard: React.FC = () => {
             : language === 'zh'
             ? '进入横屏全屏'
             : 'Lock Landscape Fullscreen'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ marginTop: 10, width: '100%' }}
+          onClick={() => setDismissed(true)}
+        >
+          {language === 'th' ? 'เล่นต่อในแนวตั้ง' : 'Continue in Portrait'}
         </button>
       </div>
     </div>
