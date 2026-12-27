@@ -269,6 +269,22 @@ export const GameView: React.FC<GameViewProps> = ({
           }
         }
 
+        const me = engine.state.players.find((p) => p.id === localPlayerId);
+        if (me && !me.alive && engine.state.status !== 'finished') {
+          engine.state.status = 'finished';
+          const topBot =
+            engine.state.players.find((p) => p.id !== localPlayerId && p.alive) ??
+            engine.state.players.find((p) => p.id !== localPlayerId);
+          engine.state.result = {
+            winnerId: topBot?.id ?? null,
+            winnerName: topBot?.name ?? 'BOT',
+            winningTeam: topBot?.team ?? 'none',
+            isDraw: false,
+            rankings: [],
+            durationSeconds: Math.round(engine.state.elapsedSeconds ?? 0),
+          };
+        }
+
         if (engine.state.status === 'finished' && engine.state.result && !reportedResultRef.current) {
           reportedResultRef.current = true;
           onMatchFinished?.(engine.state.result, localPlayerId);
