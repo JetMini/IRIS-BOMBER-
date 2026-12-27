@@ -987,8 +987,24 @@ body.perf-lite .game-button::after {
 
 /* Mobile split-screen: Map on top, Touch controls below (never overlapping map) */
 @media (max-width: 960px) {
+  .game-screen {
+    height: 100dvh !important;
+    overflow: hidden !important;
+    padding: 6px !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .game-topbar,
+  .hud-bar {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    justify-content: space-between !important;
+    padding: 6px 8px !important;
+  }
   .game-layout {
     grid-template-columns: 1fr !important;
+    flex: 1;
+    overflow: hidden;
   }
   .canvas-wrapper {
     order: -1;
