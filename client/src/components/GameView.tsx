@@ -80,8 +80,10 @@ export const GameView: React.FC<GameViewProps> = ({
     return new URLSearchParams(window.location.search).get('demoVictory') === '1';
   });
   const [startCountdown, setStartCountdown] = useState(10);
+  const startCountdownRef = useRef(10);
 
   useEffect(() => {
+    startCountdownRef.current = startCountdown;
     if (startCountdown <= 0) return;
     const timer = setTimeout(() => setStartCountdown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
@@ -257,7 +259,7 @@ export const GameView: React.FC<GameViewProps> = ({
       const canvas = canvasRef.current;
       const ctx = shouldDraw ? canvas?.getContext('2d') : null;
 
-      if (!isOnline && engineRef.current) {
+      if (!isOnline && engineRef.current && startCountdownRef.current <= 0) {
         const engine = engineRef.current;
         const stepInput: PlayerInput = {
           ...inputRef.current,
