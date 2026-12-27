@@ -523,6 +523,19 @@ button.card:hover:not(:disabled) {
   .game-layout {
     grid-template-columns: 1fr;
   }
+  .canvas-wrapper {
+    order: -1;
+  }
+  .game-sidebar {
+    display: none;
+  }
+  .touch-controls-layer {
+    position: relative;
+    inset: auto;
+    margin-top: 10px;
+    padding: 6px 8px;
+    pointer-events: auto;
+  }
 }
 
 .canvas-wrapper {
