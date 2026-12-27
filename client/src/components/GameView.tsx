@@ -79,6 +79,14 @@ export const GameView: React.FC<GameViewProps> = ({
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('demoVictory') === '1';
   });
+  const [startCountdown, setStartCountdown] = useState(10);
+
+  useEffect(() => {
+    if (startCountdown <= 0) return;
+    const timer = setTimeout(() => setStartCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [startCountdown]);
+
   const [showTouchPad, setShowTouchPad] = useState(() => {
     if (typeof window === 'undefined') return false;
     return (
@@ -532,6 +540,38 @@ export const GameView: React.FC<GameViewProps> = ({
             height={700}
             style={{ width: '100%', height: 'auto', display: 'block' }}
           />
+
+          {/* Pre-game 10-second countdown overlay */}
+          {startCountdown > 0 && state?.status === 'playing' && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(6, 10, 28, 0.72)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 30,
+                pointerEvents: 'auto',
+              }}
+            >
+              <div style={{ fontSize: '1.15rem', color: '#38bdf8', fontWeight: 800, marginBottom: 8 }}>
+                {language === 'th' ? 'เตรียมตัว! เกมจะเริ่มใน' : 'GET READY! STARTING IN'}
+              </div>
+              <div
+                style={{
+                  fontSize: '4.5rem',
+                  fontWeight: 900,
+                  color: '#fde047',
+                  textShadow: '0 0 28px rgba(250, 204, 21, 0.8)',
+                  lineHeight: 1,
+                }}
+              >
+                {startCountdown}
+              </div>
+            </div>
+          )}
 
           {/* On-Screen Touch Controls for Mobile (Landscape D-Pad + Bomb/Remote) */}
           {showTouchPad && state?.status === 'playing' && (
